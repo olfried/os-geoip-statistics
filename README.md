@@ -2,7 +2,7 @@
 
 See where your firewall traffic comes from. Native GeoIP reporting for OPNsense — without changing firewall rules or sending data to external services.
 
-**Version 0.4.3 (preview)** · Tested on OPNsense 26.7.11p3 (amd64, through 0.4.2); updated chart awaiting on-device validation. For test environments only; not yet in the official plugin repository.
+**Version 0.4.3 (preview)** · Tested on OPNsense 26.7.11p3 (amd64). For test environments only; not yet in the official plugin repository.
 
 ## Features
 

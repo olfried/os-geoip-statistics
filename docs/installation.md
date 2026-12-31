@@ -2,8 +2,7 @@
 
 Version 0.4.3 is a preview intended for test firewalls. Reporting and the
 dashboard widget have been exercised on OPNsense 26.7.11p3 (amd64). The
-0.4.2 map palette and reporting colors were verified; the new chart needs
-on-device validation.
+0.4.3 map palette and simplified chart were verified on the test firewall.
 Reboot, rotation, retention and monitoring under the NRPE account still
 require target validation. Do not install on a production firewall yet.
 
