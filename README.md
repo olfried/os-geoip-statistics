@@ -14,6 +14,8 @@ See where your firewall traffic comes from. Native GeoIP reporting for OPNsense 
 - Persistent statistics with configurable retention
 - Nagios-compatible collector health check
 
+![GeoIP Statistics dashboard widget with daily packet totals and top blocked countries](docs/screenshots/dashboard-widget.webp)
+
 ## Installation
 
 Requires existing OPNsense GeoIP data and a matching pair of logged inbound GeoIP allow/block rules.
