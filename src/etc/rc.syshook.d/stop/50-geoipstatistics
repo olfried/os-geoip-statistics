@@ -1,0 +1,4 @@
+#!/bin/sh
+if /usr/local/etc/rc.d/geoipstatistics onestatus >/dev/null 2>&1; then
+    /usr/local/etc/rc.d/geoipstatistics onestop
+fi

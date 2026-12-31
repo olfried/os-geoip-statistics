@@ -1,0 +1,23 @@
+#!/bin/sh
+# PROVIDE: geoipstatistics
+# REQUIRE: NETWORKING
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+name="geoipstatistics"
+rcvar="geoipstatistics_enable"
+load_rc_config "$name"
+: ${geoipstatistics_enable:=NO}
+pidfile="/var/run/geoipstatistics.pid"
+command="/usr/sbin/daemon"
+procname="/usr/sbin/daemon"
+script="/usr/local/opnsense/scripts/OPNsense/GeoipStatistics/service.py"
+start_precmd="geoipstatistics_prestart"
+command_args="-P ${pidfile} -f -S -T geoipstatistics -s info -l daemon /usr/bin/nice -n 10 /usr/local/bin/python3 -B ${script} run"
+
+geoipstatistics_prestart()
+{
+    /usr/local/bin/python3 -B "${script}" enabled
+}
+
+run_rc_command "$1"

@@ -1,0 +1,26 @@
+<acl>
+    <page-reporting-geoipstatistics>
+        <name>WebCfg - Reporting: GeoIP Statistics</name>
+        <description>View aggregated GeoIP traffic statistics</description>
+        <patterns>
+            <pattern>ui/geoipstatistics</pattern>
+            <pattern>ui/geoipstatistics/index</pattern>
+            <pattern>ui/geoipstatistics/index/index</pattern>
+            <pattern>api/geoipstatistics/report/summary</pattern>
+            <pattern>api/geoipstatistics/report/widget</pattern>
+        </patterns>
+    </page-reporting-geoipstatistics>
+    <page-reporting-geoipstatistics-settings>
+        <name>WebCfg - Reporting: GeoIP Statistics Settings</name>
+        <description>Configure and control the GeoIP statistics collector</description>
+        <patterns>
+            <pattern>ui/geoipstatistics/settings</pattern>
+            <pattern>ui/geoipstatistics/settings/*</pattern>
+            <pattern>api/geoipstatistics/settings/get</pattern>
+            <pattern>api/geoipstatistics/settings/set</pattern>
+            <pattern>api/geoipstatistics/service/rules</pattern>
+            <pattern>api/geoipstatistics/service/status</pattern>
+            <pattern>api/geoipstatistics/service/apply</pattern>
+        </patterns>
+    </page-reporting-geoipstatistics-settings>
+</acl>

@@ -1,0 +1,30 @@
+<metadata>
+    <geoipstatistics>
+        <filename>GeoipStatistics.js</filename>
+        <link>/ui/geoipstatistics</link>
+        <endpoints>
+            <endpoint>/api/geoipstatistics/report/widget</endpoint>
+        </endpoints>
+        <translations>
+            <title>GeoIP Statistics</title>
+            <loading>Loading GeoIP statistics</loading>
+            <today>Today</today>
+            <allowed>Allowed</allowed>
+            <blocked>Blocked</blocked>
+            <blockrate>Block rate</blockrate>
+            <country>Country</country>
+            <topblocked>Top blocked countries</topblocked>
+            <topallowed>Top allowed countries</topallowed>
+            <toptotal>Top countries by total</toptotal>
+            <rankby>Rank countries by</rankby>
+            <total>Total</total>
+            <unknown>Unknown</unknown>
+            <unavailable>No statistics available. Start the collector.</unavailable>
+            <error>Unable to read GeoIP statistics.</error>
+            <stale>No recent collection cycle.</stale>
+            <coverage>Today's log has not been collected yet.</coverage>
+            <empty>No matching logged packets.</empty>
+            <lastcollection>Last collection</lastcollection>
+        </translations>
+    </geoipstatistics>
+</metadata>
