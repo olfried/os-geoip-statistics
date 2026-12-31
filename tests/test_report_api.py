@@ -40,6 +40,10 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(periods["last7"]["total"], 3)
         self.assertEqual(periods["last7"]["checkpoint_days"], 2)
         self.assertEqual(periods["last7"]["period_days"], 7)
+        self.assertEqual(periods["last30"]["period_days"], 30)
+        self.assertEqual(periods["last30"]["total"], 3)
+        self.assertEqual(periods["year"]["period_days"], 16)
+        self.assertEqual(periods["year"]["total"], 3)
         self.assertEqual(result["malformed_records"], 1)
         self.assertNotIn("192.0.2.1", json.dumps(result))
 

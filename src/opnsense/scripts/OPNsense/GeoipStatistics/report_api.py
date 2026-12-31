@@ -20,23 +20,46 @@ def build_report(path, today=None):
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")
         try:
-            if conn.execute("PRAGMA user_version").fetchone()[0] != _SCHEMA_VERSION:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (1, _SCHEMA_VERSION):
                 raise ValueError("Unsupported database schema")
+            config = dict(conn.execute("SELECT key, value FROM configuration"))
+            rules = json.loads(config["rules"])
+            if not isinstance(rules, list) or not rules:
+                raise ValueError("Missing rule selection")
+            placeholders = ",".join("?" for _ in rules)
             # A checkpoint means a log file was processed, not that coverage is
             # complete. It also exists for a log with no matching packets.
-            checkpoints = {row["name"] for row in conn.execute("SELECT name FROM checkpoints")}
-            malformed = conn.execute("SELECT COALESCE(SUM(malformed), 0) FROM checkpoints").fetchone()[0]
+            if version == 1:
+                checkpoints = {row["name"] for row in conn.execute("SELECT name FROM checkpoints")}
+                malformed = conn.execute("SELECT COALESCE(SUM(malformed), 0) FROM checkpoints").fetchone()[0]
+            else:
+                checkpoints = {row["name"] for row in conn.execute(f"""
+                    SELECT name FROM checkpoints WHERE rule IN ({placeholders})
+                    GROUP BY name HAVING COUNT(*)=?
+                """, (*rules, len(rules)))}
+                # Several rule scans can encounter the same malformed line.
+                # This is a conservative diagnostic, not a unique packet count.
+                malformed = conn.execute(f"""
+                    SELECT COALESCE(SUM(n), 0) FROM (
+                        SELECT MAX(malformed) AS n FROM checkpoints
+                        WHERE rule IN ({placeholders}) GROUP BY name
+                    )
+                """, rules).fetchone()[0]
             periods = {}
             for key, start, end in (
                 ("today", today, today),
                 ("yesterday", today - timedelta(days=1), today - timedelta(days=1)),
                 ("last7", today - timedelta(days=6), today),
+                ("last30", today - timedelta(days=29), today),
+                ("year", date(today.year, 1, 1), today),
             ):
-                rows = conn.execute("""
+                rows = conn.execute(f"""
                     SELECT country, SUM(packets) AS packets
                     FROM country_totals WHERE day BETWEEN ? AND ?
+                    AND rule IN ({placeholders})
                     GROUP BY country ORDER BY packets DESC, country
-                """, (start.isoformat(), end.isoformat())).fetchall()
+                """, (start.isoformat(), end.isoformat(), *rules)).fetchall()
                 countries = [dict(row) for row in rows]
                 days = (end - start).days + 1
                 observed = sum(
@@ -56,6 +79,8 @@ def build_report(path, today=None):
                 "status": "ok",
                 "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
                 "malformed_records": malformed,
+                "last_success_at": config.get("last_success_at"),
+                "rules": rules,
                 "periods": periods,
             }
         finally:
@@ -71,7 +96,7 @@ def main(argv=None):
     else:
         try:
             payload = build_report(args.database)
-        except (OSError, sqlite3.Error, ValueError):
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
             # Do not expose paths, SQL or other implementation details to UI.
             payload = {"status": "error"}
     # Semantic errors are JSON responses, not configd transport failures.

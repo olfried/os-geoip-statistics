@@ -1,0 +1,24 @@
+<model>
+    <mount>//OPNsense/geoipstatistics</mount>
+    <description>GeoIP statistics collector configuration</description>
+    <version>1.0.0</version>
+    <items>
+        <general>
+            <enabled type="BooleanField">
+                <Default>0</Default>
+                <Required>Y</Required>
+            </enabled>
+            <rules type="TextField">
+                <Required>N</Required>
+                <Mask>/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:,(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})){0,15}$/D</Mask>
+                <ValidationMessage>Select up to 16 valid rule identifiers.</ValidationMessage>
+            </rules>
+            <interval type="IntegerField">
+                <Default>10</Default>
+                <Required>Y</Required>
+                <MinimumValue>10</MinimumValue>
+                <MaximumValue>300</MaximumValue>
+            </interval>
+        </general>
+    </items>
+</model>

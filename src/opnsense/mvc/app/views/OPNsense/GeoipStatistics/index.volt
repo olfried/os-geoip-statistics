@@ -6,10 +6,15 @@
                 <option value="today">{{ lang._('Today') }}</option>
                 <option value="yesterday">{{ lang._('Yesterday') }}</option>
                 <option value="last7">{{ lang._('Last 7 days') }}</option>
+                <option value="last30">{{ lang._('Last 30 days') }}</option>
+                <option value="year">{{ lang._('This year') }}</option>
             </select>
             <button type="button" class="btn btn-default" id="geoip-refresh">
                 <i class="fa fa-refresh"></i> {{ lang._('Refresh') }}
             </button>
+            <a class="btn btn-default" href="/ui/geoipstatistics/settings">
+                <i class="fa fa-cog"></i> {{ lang._('Settings') }}
+            </a>
         </div>
 
         <div id="geoip-messages" role="status" aria-live="polite">
@@ -17,6 +22,7 @@
             <div class="alert alert-warning hidden" id="geoip-unavailable">{{ lang._('No statistics database is available. Start the collector first.') }}</div>
             <div class="alert alert-danger hidden" id="geoip-error">{{ lang._('Unable to read GeoIP statistics.') }}</div>
             <div class="alert alert-warning hidden" id="geoip-incomplete">{{ lang._('Not all days in the selected period have a collected log file.') }}</div>
+            <div class="alert alert-warning hidden" id="geoip-stale">{{ lang._('No recent collection cycle. Check the collector settings and service.') }}</div>
             <div class="alert alert-warning hidden" id="geoip-malformed">{{ lang._('Some collected log records could not be parsed.') }}</div>
         </div>
 
@@ -44,6 +50,7 @@
             <p class="text-muted">
                 <span id="geoip-range"></span> · {{ lang._('Report generated') }}:
                 <span id="geoip-generated"></span>
+                · {{ lang._('Last collection') }}: <span id="geoip-collected">–</span>
             </p>
             <table class="table table-striped table-condensed" id="geoip-table">
                 <thead>
@@ -112,6 +119,9 @@ $(function () {
         $("#geoip-days").text(period.checkpoint_days + " / " + period.period_days);
         $("#geoip-range").text(period.from === period.to ? period.from : period.from + " – " + period.to);
         $("#geoip-generated").text(new Date(report.generated_at).toLocaleString());
+        const collected = report.last_success_at ? new Date(report.last_success_at) : null;
+        $("#geoip-collected").text(collected ? collected.toLocaleString() : "–");
+        show("#geoip-stale", !collected || Date.now() - collected.getTime() > 660000);
         show("#geoip-incomplete", period.checkpoint_days < period.period_days);
         show("#geoip-malformed", report.malformed_records > 0);
         const body = $("#geoip-table tbody").empty();

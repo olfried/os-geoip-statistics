@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from build_package import FILES, LICENSE_PATH, NAME, VERSION, stage_package
+from build_package import EXECUTABLES, FILES, LICENSE_PATH, NAME, VERSION, stage_package
 
 
 class PackageTests(unittest.TestCase):
@@ -36,10 +36,11 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(manifest["name"], NAME)
         self.assertEqual(manifest["version"], VERSION)
         self.assertEqual(manifest["prefix"], "/usr/local")
-        self.assertNotIn("scripts", manifest)
+        self.assertEqual(set(manifest["scripts"]), {"pre-deinstall", "pre-upgrade"})
         self.assertEqual(manifest["flatsize"], sum(p.stat().st_size for p in base.rglob("*") if p.is_file()))
         for path in base.rglob("*"):
-            self.assertEqual(path.stat().st_mode & 0o777, 0o644 if path.is_file() else 0o755)
+            expected = 0o755 if path.is_dir() or str(path.relative_to(base)) in EXECUTABLES else 0o644
+            self.assertEqual(path.stat().st_mode & 0o777, expected)
 
     def test_missing_source_fails(self):
         (self.source / "src" / FILES[0]).unlink()

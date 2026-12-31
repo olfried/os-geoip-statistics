@@ -1,4 +1,5 @@
 from datetime import date
+import json
 from pathlib import Path
 import sqlite3
 import sys
@@ -115,11 +116,62 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(store.collect_file(self.path, self.lookup).matched, 2)
         self.assertEqual(read_report(self.database, self.day), [("DE", 2)])
 
-    def test_rule_selection_change_rejected(self):
-        with self.store():
-            pass
-        with self.assertRaises(StorageError):
-            self.store([RULE, OTHER])
+    def test_rule_changes_backfill_without_double_count(self):
+        self.append(record() + record(rule=OTHER, version=6))
+        with self.store() as store:
+            self.assertEqual(store.collect_file(self.path, self.lookup).matched, 1)
+        with self.store([RULE, OTHER]) as store:
+            self.assertEqual(store.collect_file(self.path, self.lookup).matched, 1)
+            self.assertEqual(store.collect_file(self.path, self.lookup).scanned, 0)
+        self.assertEqual(read_report(self.database, self.day), [("DE", 1), ("US", 1)])
+        self.append(record() + record(rule=OTHER, version=6))
+        with self.store([OTHER]) as store:
+            self.assertEqual(store.collect_file(self.path, self.lookup).matched, 1)
+        self.assertEqual(read_report(self.database, self.day), [("US", 2)])
+        with self.store([RULE, OTHER]) as store:
+            self.assertEqual(store.collect_file(self.path, self.lookup).matched, 1)
+            self.assertEqual(store.collect_file(self.path, self.lookup).scanned, 0)
+        self.assertEqual(read_report(self.database, self.day), [("DE", 2), ("US", 2)])
+
+    def test_v1_migration_preserves_totals_offsets_and_adds_rule(self):
+        self.append(record() + record(rule=OTHER, version=6))
+        with self.store() as store:
+            store.collect_file(self.path, self.lookup)
+        # Reconstruct the exact version 1 schema using a counted log, as it
+        # exists on an upgraded firewall. No raw production data is used.
+        with sqlite3.connect(self.database) as db:
+            db.execute("ALTER TABLE checkpoints RENAME TO new_checkpoints")
+            db.execute("""
+                CREATE TABLE checkpoints (
+                    name TEXT PRIMARY KEY, device INTEGER NOT NULL,
+                    inode INTEGER NOT NULL, offset INTEGER NOT NULL,
+                    anchor TEXT NOT NULL, scanned INTEGER NOT NULL,
+                    ignored INTEGER NOT NULL, malformed INTEGER NOT NULL,
+                    matched INTEGER NOT NULL
+                )
+            """)
+            db.execute("""
+                INSERT INTO checkpoints SELECT
+                    name, device, inode, offset, anchor, scanned, ignored, malformed, matched
+                FROM new_checkpoints
+            """)
+            db.execute("DROP TABLE new_checkpoints")
+            db.execute("PRAGMA user_version=1")
+        from report_api import build_report
+        self.assertEqual(build_report(self.database, self.day)["periods"]["today"]["total"], 1)
+        with self.store([RULE, OTHER]) as store:
+            self.assertEqual(store.collect_file(self.path, self.lookup).matched, 1)
+            self.assertEqual(store.collect_file(self.path, self.lookup).scanned, 0)
+            self.assertEqual(store.connection.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(read_report(self.database, self.day), [("DE", 1), ("US", 1)])
+        self.assertEqual(build_report(self.database, self.day)["periods"]["today"]["checkpoint_days"], 1)
+
+    def test_concurrent_selection_change_fails_old_collector(self):
+        self.append(record())
+        with self.store() as first, self.store([OTHER]) as second:
+            with self.assertRaises(StorageError):
+                first.collect_file(self.path, self.lookup)
+            self.assertEqual(second.collect_file(self.path, self.lookup).matched, 0)
 
     def test_malformed_complete_record_not_retried(self):
         self.append("bad record\n" + record())

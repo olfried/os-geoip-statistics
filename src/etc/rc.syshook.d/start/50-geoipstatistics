@@ -1,0 +1,5 @@
+#!/bin/sh
+# Start only if enabled in the OPNsense model, after the network is ready.
+if /usr/local/bin/python3 -B /usr/local/opnsense/scripts/OPNsense/GeoipStatistics/service.py enabled; then
+    /usr/local/etc/rc.d/geoipstatistics onestart
+fi

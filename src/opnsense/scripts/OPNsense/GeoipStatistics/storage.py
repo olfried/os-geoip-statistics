@@ -19,7 +19,7 @@ from geoip_lookup import DEFAULT_DIRECTORY, GeoIPDataError, GeoIPLookup
 
 _LOG_NAME = re.compile(r"filter_(\d{8})\.log")
 _ANCHOR_BYTES = 4096
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 
 
 class StorageError(RuntimeError):
@@ -58,8 +58,8 @@ def _rule_selection(rules):
 class StatisticsStore:
     """Aggregate counters and file checkpoints in the same SQLite transaction.
 
-    The rule selection is fixed for a database in this prototype: changing it
-    would otherwise silently skip historical records for newly selected rules.
+    Each rule has its own checkpoint per log file. New rules can backfill
+    retained logs; deselected rules keep their historical totals and offsets.
     Log file names are daily and immutable; changed/truncated files fail closed
     instead of restarting at byte zero and double-counting old traffic.
     The trailing anchor detects common rewrites but not every possible in-place
@@ -91,31 +91,64 @@ class StatisticsStore:
                         PRIMARY KEY(day, rule, country)
                     )
                 """)
-                db.execute("""
-                    CREATE TABLE checkpoints (
-                        name TEXT PRIMARY KEY,
-                        device INTEGER NOT NULL,
-                        inode INTEGER NOT NULL,
-                        offset INTEGER NOT NULL,
-                        anchor TEXT NOT NULL,
-                        scanned INTEGER NOT NULL,
-                        ignored INTEGER NOT NULL,
-                        malformed INTEGER NOT NULL,
-                        matched INTEGER NOT NULL
-                    )
-                """)
+                self._create_checkpoints(db)
                 db.execute("INSERT INTO configuration VALUES ('rules', ?)",
                            (json.dumps(sorted(self.rules)),))
                 db.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
+            elif version == 1:
+                self._migrate_v1(db)
             elif version != _SCHEMA_VERSION:
                 raise StorageError(f"Unsupported database schema version {version}")
-            saved = db.execute("SELECT value FROM configuration WHERE key='rules'").fetchone()
-            if saved is None or json.loads(saved[0]) != sorted(self.rules):
-                raise StorageError("Rule selection changed; use a separate database until migration is supported")
+            db.execute("UPDATE configuration SET value=? WHERE key='rules'",
+                       (json.dumps(sorted(self.rules)),))
             db.commit()
         except BaseException:
             db.rollback()
             raise
+
+    @staticmethod
+    def _create_checkpoints(db):
+        db.execute("""
+            CREATE TABLE checkpoints (
+                name TEXT NOT NULL,
+                rule TEXT NOT NULL,
+                device INTEGER NOT NULL,
+                inode INTEGER NOT NULL,
+                offset INTEGER NOT NULL,
+                anchor TEXT NOT NULL,
+                scanned INTEGER NOT NULL,
+                ignored INTEGER NOT NULL,
+                malformed INTEGER NOT NULL,
+                matched INTEGER NOT NULL,
+                PRIMARY KEY(name, rule)
+            )
+        """)
+
+    def _migrate_v1(self, db):
+        saved = db.execute("SELECT value FROM configuration WHERE key='rules'").fetchone()
+        if saved is None:
+            raise StorageError("Missing version 1 rule selection")
+        old_rules = _rule_selection(json.loads(saved[0]))
+        db.execute("ALTER TABLE checkpoints RENAME TO checkpoints_v1")
+        self._create_checkpoints(db)
+        for rule in old_rules:
+            # The old scanner had a common file offset for all selected rules.
+            # Its diagnostic counters were shared, not per-rule; preserve the
+            # original offsets exactly and keep packet totals unchanged.
+            db.execute("""
+                INSERT INTO checkpoints
+                SELECT name, ?, device, inode, offset, anchor, scanned, ignored,
+                    malformed, matched FROM checkpoints_v1
+            """, (rule,))
+        db.execute("DROP TABLE checkpoints_v1")
+        db.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
+
+    def mark_success(self):
+        from datetime import datetime
+        self.connection.execute("""
+            INSERT INTO configuration VALUES ('last_success_at', ?)
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value
+        """, (datetime.now().astimezone().isoformat(timespec="seconds"),))
 
     def close(self):
         self.connection.close()
@@ -136,71 +169,81 @@ class StatisticsStore:
         # one of them reads and commits a given offset.
         db.execute("BEGIN IMMEDIATE")
         try:
-            previous = db.execute("""
-                SELECT device, inode, offset, anchor FROM checkpoints WHERE name=?
-            """, (path.name,)).fetchone()
+            current = db.execute("SELECT value FROM configuration WHERE key='rules'").fetchone()
+            if current is None or json.loads(current[0]) != sorted(self.rules):
+                raise StorageError("Another collector changed the active rule selection")
+            # Rules with identical checkpoints share one read of the file.
+            existing = {row[0]: row[1:] for row in db.execute("""
+                SELECT rule, device, inode, offset, anchor FROM checkpoints
+                WHERE name=?
+            """, (path.name,))}
+            groups = {}
+            for rule in sorted(self.rules):
+                groups.setdefault(existing.get(rule), set()).add(rule)
+            total = Batch()
             with path.open("rb") as source:
-                stat = os.fstat(source.fileno())
-                device, inode = _log_identity(stat)
-                limit = stat.st_size
-                offset = 0
-                if previous is not None:
-                    old_device, old_inode, offset, anchor = previous
-                    if (device, inode) != (old_device, old_inode):
-                        raise StorageError(f"{path.name}: log file replaced; refusing to count it twice")
-                    if offset > limit or _anchor(source, offset) != anchor:
-                        raise StorageError(f"{path.name}: log truncated or modified at checkpoint")
-                if previous is not None and offset == limit:
-                    # No data to commit. Avoid writing the checkpoint again.
-                    db.commit()
-                    return Batch()
-                source.seek(offset)
-                remaining = limit - offset
-                batch = Batch()
-                counts = Counter()
-                while remaining:
-                    line = source.readline(remaining)
-                    if not line:
-                        raise StorageError(f"{path.name}: log truncated while reading")
-                    remaining -= len(line)
-                    if not line.endswith(b"\n"):
-                        batch.incomplete_tail = 1
-                        break
-                    offset += len(line)
-                    batch.scanned += 1
-                    try:
-                        packet = parse_block(line.decode("utf-8"), self.rules)
-                    except (FilterLogError, UnicodeError):
-                        batch.malformed += 1
-                        continue
-                    if packet is None:
-                        batch.ignored += 1
-                    else:
-                        country = lookup.lookup(packet.source)
-                        counts[(packet.timestamp.date().isoformat(), packet.rule, country)] += 1
-                        batch.matched += 1
+                device, inode = _log_identity(os.fstat(source.fileno()))
+                limit = os.fstat(source.fileno()).st_size
+                for previous, rules in groups.items():
+                    offset = 0
+                    if previous is not None:
+                        old_device, old_inode, offset, anchor = previous
+                        if (device, inode) != (old_device, old_inode):
+                            raise StorageError(f"{path.name}: log file replaced; refusing to count it twice")
+                        if offset > limit or _anchor(source, offset) != anchor:
+                            raise StorageError(f"{path.name}: log truncated or modified at checkpoint")
+                        if offset == limit:
+                            continue
+                    source.seek(offset)
+                    remaining = limit - offset
+                    batch = Batch()
+                    counts = Counter()
+                    matched_by_rule = Counter()
+                    while remaining:
+                        line = source.readline(remaining)
+                        if not line:
+                            raise StorageError(f"{path.name}: log truncated while reading")
+                        remaining -= len(line)
+                        if not line.endswith(b"\n"):
+                            batch.incomplete_tail = 1
+                            break
+                        offset += len(line)
+                        batch.scanned += 1
+                        try:
+                            packet = parse_block(line.decode("utf-8"), rules)
+                        except (FilterLogError, UnicodeError):
+                            batch.malformed += 1
+                            continue
+                        if packet is None:
+                            batch.ignored += 1
+                        else:
+                            country = lookup.lookup(packet.source)
+                            counts[(packet.timestamp.date().isoformat(), packet.rule, country)] += 1
+                            matched_by_rule[packet.rule] += 1
+                            batch.matched += 1
 
-                # Verify the original checkpoint still belongs to the same file.
-                if previous is not None and _anchor(source, previous[2]) != previous[3]:
-                    raise StorageError(f"{path.name}: checkpoint changed during collection")
-                if (os.fstat(source.fileno()).st_size < limit
-                        or _log_identity(path.stat()) != (device, inode)):
-                    raise StorageError(f"{path.name}: log changed during collection")
-                new_anchor = _anchor(source, offset)
-
-            db.executemany("""
-                INSERT INTO country_totals(day, rule, country, packets) VALUES (?, ?, ?, ?)
-                ON CONFLICT(day, rule, country) DO UPDATE SET packets=packets+excluded.packets
-            """, ((*key, count) for key, count in counts.items()))
-            db.execute("""
-                INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(name) DO UPDATE SET offset=excluded.offset, anchor=excluded.anchor,
-                    scanned=scanned+excluded.scanned, ignored=ignored+excluded.ignored,
-                    malformed=malformed+excluded.malformed, matched=matched+excluded.matched
-            """, (path.name, device, inode, offset, new_anchor, batch.scanned,
-                  batch.ignored, batch.malformed, batch.matched))
+                    if previous is not None and _anchor(source, previous[2]) != previous[3]:
+                        raise StorageError(f"{path.name}: checkpoint changed during collection")
+                    if (os.fstat(source.fileno()).st_size < limit
+                            or _log_identity(path.stat()) != (device, inode)):
+                        raise StorageError(f"{path.name}: log changed during collection")
+                    new_anchor = _anchor(source, offset)
+                    db.executemany("""
+                        INSERT INTO country_totals(day, rule, country, packets) VALUES (?, ?, ?, ?)
+                        ON CONFLICT(day, rule, country) DO UPDATE SET packets=packets+excluded.packets
+                    """, ((*key, count) for key, count in counts.items()))
+                    db.executemany("""
+                        INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(name, rule) DO UPDATE SET offset=excluded.offset, anchor=excluded.anchor,
+                            scanned=scanned+excluded.scanned, ignored=ignored+excluded.ignored,
+                            malformed=malformed+excluded.malformed, matched=matched+excluded.matched
+                    """, ((path.name, rule, device, inode, offset, new_anchor, batch.scanned,
+                           batch.scanned - batch.malformed - matched_by_rule[rule],
+                           batch.malformed, matched_by_rule[rule]) for rule in rules))
+                    for field in total.__dataclass_fields__:
+                        setattr(total, field, getattr(total, field) + getattr(batch, field))
             db.commit()
-            return batch
+            return total
         except BaseException:
             db.rollback()
             raise
@@ -231,10 +274,12 @@ def read_report(path, day):
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version != _SCHEMA_VERSION:
             raise StorageError(f"Unsupported database schema version {version}")
-        return db.execute("""
+        rules = json.loads(db.execute("SELECT value FROM configuration WHERE key='rules'").fetchone()[0])
+        placeholders = ",".join("?" for _ in rules)
+        return db.execute(f"""
             SELECT country, SUM(packets) AS total FROM country_totals
-            WHERE day=? GROUP BY country ORDER BY total DESC, country
-        """, (day.isoformat(),)).fetchall()
+            WHERE day=? AND rule IN ({placeholders}) GROUP BY country ORDER BY total DESC, country
+        """, (day.isoformat(), *rules)).fetchall()
     finally:
         db.close()
 
@@ -253,7 +298,7 @@ def print_day_report(path, day, output=sys.stdout):
         print("No matching records collected for this day (coverage not guaranteed).", file=output)
 
 
-def collect_batch(store, lookup, log_dir, should_stop=lambda: False, verbose=True):
+def collect_batch(store, lookup, log_dir, should_stop=lambda: False, verbose=True, quiet=False):
     """Collect all retained daily logs with one already-loaded GeoIP index."""
     totals = Batch()
     for path in daily_logs(log_dir):
@@ -264,17 +309,20 @@ def collect_batch(store, lookup, log_dir, should_stop=lambda: False, verbose=Tru
         batch = store.collect_file(path, lookup)
         for field in totals.__dataclass_fields__:
             setattr(totals, field, getattr(totals, field) + getattr(batch, field))
-        if verbose or batch.scanned or batch.incomplete_tail:
+        if not quiet and (verbose or batch.scanned or batch.incomplete_tail):
             print(f"  {path.name}: new records: {batch.scanned:,}; blocked: {batch.matched:,}", flush=True)
-    print(f"New records: {totals.scanned:,}; blocked: {totals.matched:,}; "
-          f"ignored: {totals.ignored:,}; malformed: {totals.malformed:,}; "
-          f"incomplete tails (pending): {totals.incomplete_tail}", flush=True)
+    if not quiet:
+        print(f"New records: {totals.scanned:,}; blocked: {totals.matched:,}; "
+              f"ignored: {totals.ignored:,}; malformed: {totals.malformed:,}; "
+              f"incomplete tails (pending): {totals.incomplete_tail}", flush=True)
     if totals.malformed:
         print("Warning: malformed records were not counted.", file=sys.stderr, flush=True)
+    if not should_stop():
+        store.mark_success()
     return totals
 
 
-def watch(store, lookup, log_dir, interval, should_stop, wait_for_next):
+def watch(store, lookup, log_dir, interval, should_stop, wait_for_next, quiet=False):
     """Keep the index alive and rediscover daily logs on every cycle.
 
     A failed GeoIP reload skips the cycle instead of classifying using stale
@@ -290,8 +338,9 @@ def watch(store, lookup, log_dir, interval, should_stop, wait_for_next):
             print(f"GeoIP reload failed; collection skipped: {exc}",
                   file=sys.stderr, flush=True)
         else:
-            collect_batch(store, lookup, log_dir, should_stop, verbose=False)
-            print(f"Collection cycle: {time.monotonic() - started:.2f} s", flush=True)
+            collect_batch(store, lookup, log_dir, should_stop, verbose=False, quiet=quiet)
+            if not quiet:
+                print(f"Collection cycle: {time.monotonic() - started:.2f} s", flush=True)
         if not should_stop():
             wait_for_next(interval)
 
@@ -313,6 +362,7 @@ def main(argv=None):
     collect.add_argument("--rule", required=True, action="append")
     collect.add_argument("--interval", type=positive_interval,
                          help="Repeat in the foreground every N seconds; default: one-shot")
+    collect.add_argument("--quiet", action="store_true", help="Suppress routine watch output")
     report = commands.add_parser("report", help="Report stored daily totals without reading logs")
     report.add_argument("--date", default="today", type=date_argument)
     args = parser.parse_args(argv)
@@ -354,7 +404,7 @@ def main(argv=None):
                 return 1 if totals.malformed else 0
             print(f"Foreground collection every {args.interval} s; Ctrl+C to stop.",
                   file=sys.stderr, flush=True)
-            watch(store, lookup, args.log_dir, args.interval, should_stop, wait_for_next)
+            watch(store, lookup, args.log_dir, args.interval, should_stop, wait_for_next, quiet=args.quiet)
             print("Collector stopped.", flush=True)
             return 0
     except KeyboardInterrupt:

@@ -2,7 +2,9 @@
 
 Native GeoIP traffic statistics for OPNsense.
 
-**Status: preview package builder; actual package and UI validation pending.**
+**Status: 0.2.0 preview. Version 0.1.0 package and reporting UI verified on OPNsense 26.7.11p3; new service and settings require on-device testing.**
+
+See [upgrade instructions](docs/upgrade-0.2.md).
 
 ## First release
 
@@ -96,9 +98,9 @@ cycle and retries later; storage errors stop the collector. Ctrl+C or SIGTERM
 requests a safe stop between file batches. Reports can be read in another
 process. The foreground mode has automated tests, a local SIGTERM smoke test, and has
 been exercised on OPNsense 26.7.
-This is not yet a registered OPNsense service. The rule
-selection is fixed for a database to prevent misleading backfill gaps when rules
-change. Replaced or truncated files fail safely rather than being silently
+Version 0.2.0 includes a native rc service and OPNsense configuration model.
+Per-rule checkpoints permit changing the selection without double-counting;
+new rules backfill retained logs. Historical data from deselected rules is retained. Replaced or truncated files fail safely rather than being silently
 recounted. Rotation assumes separate, retained daily files; old-file rewrites
 outside the checkpoint fingerprint, gaps caused by missing logs, nonstandard
 rotation and retention policy still require further handling. Reports reflect
@@ -108,7 +110,7 @@ complete historical traffic. A subsequent report does not reclassify old counts.
 ## Native reporting UI prototype
 
 The module provides a native MVC page intended for **Reporting → GeoIP Statistics**,
-with today, yesterday and rolling seven calendar days, an aggregated country
+with today, yesterday, rolling seven and thirty calendar days, and year to date, an aggregated country
 table, and explicit unknown-country and log-coverage information. It uses
 OPNsense's documented [controllers and views](https://docs.opnsense.org/development/frontend/controller.html),
 [ACL](https://docs.opnsense.org/development/components/acl.html), and
@@ -123,8 +125,8 @@ python3 -B report_api.py --database statistics.sqlite
 ```
 
 The report is a consistent SQLite snapshot for the requested predefined periods.
-Its timestamp is report generation time, not the last successful collection.
-The native UI still needs a compatibility test with OPNsense's PHP/Volt runtime.
+The report includes generation time and last successful collection time.
+The 0.1.0 reporting page was verified on OPNsense; the new settings page and service lifecycle still need a target test.
 Do not install this preview on a production firewall.
 
 ## Building an offline local test package on OPNsense
@@ -137,20 +139,20 @@ python3 -B tools/build_package.py --output /root/geoip-test
 
 This invokes the target's native `pkg create` with an explicit staging root,
 manifest and packing list. Only plugin sources and LICENSE are included; no
-existing database, logs, configuration files or install hooks are packaged.
+existing database, logs or appliance configuration files are packaged. Package removal/upgrade hooks stop only the plugin's own service.
 It lints plugin PHP files before creating the package. Building does not install
 anything, and does not change firewall settings. The staging logic is tested
 locally; the actual FreeBSD package build must be validated on the target.
 
 After reviewing the resulting package, on the test firewall only, install it with
-`pkg add /path/to/os-geoip-statistics-0.1.0.pkg` (use the actual output filename).
+`pkg add /path/to/os-geoip-statistics-0.2.0.pkg` (use the actual output filename).
 To display existing aggregate data, place a stopped collector's SQLite snapshot
 at the default database path, owned by root, with directory mode 0700 and file
 mode 0600. Do not copy raw firewall logs. Do not overwrite an existing DB.
 Refresh the configd action registration using `service configd restart` and
 invalidate only the menu/ACL caches `/tmp/opnsense_menu_cache.xml` and
 `/tmp/opnsense_acl_cache.json`. Check with `configctl geoipstatistics report`.
-The preview does not start a background collector automatically. The registered
+The collector is disabled until explicitly enabled in Reporting > GeoIP Statistics > Settings. When enabled it starts at boot. The registered
 package may be removed with `pkg delete os-geoip-statistics`, followed by the
 same configd and cache refresh. The separately created database remains intact.
 
@@ -159,8 +161,9 @@ same configd and cache refresh. The separately created database remains intact.
 1. Verify OPNsense 26.7 log format, rule identifiers and existing GeoIP data access.
 2. Implement and test GeoIP lookup (done; smoke-tested on OPNsense).
 3. Implement and test collector with anonymized fixtures (snapshot prototype tested on OPNsense).
-4. Implement persistent storage and retention (incremental SQLite tested on OPNsense; foreground loop implemented; service integration and retention pending).
-5. Implement native reporting frontend (prototype implemented; OPNsense UI verification pending).
-6. Package and test on an isolated OPNsense installation.
+4. Implement persistent storage and retention (incremental SQLite tested on OPNsense; foreground loop implemented; service integration implemented in 0.2.0; on-device testing and retention pending).
+5. Implement native reporting frontend (0.1.0 reporting UI verified; new settings pending on-device verification).
+6. Package and test on an isolated OPNsense installation (0.1.0 verified; 0.2.0 pending).
 
 Follow the [OPNsense plugin conventions](https://github.com/opnsense/plugins). See LICENSE for licensing terms.
+

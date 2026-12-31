@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 NAME = "os-geoip-statistics"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 PREFIX = "/usr/local"
 
 SCRIPTS = "opnsense/scripts/OPNsense/GeoipStatistics/"
@@ -25,13 +25,31 @@ FILES = (
     SCRIPTS + "collector.py",
     SCRIPTS + "storage.py",
     SCRIPTS + "report_api.py",
+    SCRIPTS + "service.py",
     MVC + "controllers/OPNsense/GeoipStatistics/IndexController.php",
     MVC + "controllers/OPNsense/GeoipStatistics/Api/ReportController.php",
+    MVC + "controllers/OPNsense/GeoipStatistics/SettingsController.php",
+    MVC + "controllers/OPNsense/GeoipStatistics/Api/SettingsController.php",
+    MVC + "controllers/OPNsense/GeoipStatistics/Api/ServiceController.php",
+    MVC + "models/OPNsense/GeoipStatistics/GeoipStatistics.php",
+    MVC + "models/OPNsense/GeoipStatistics/GeoipStatistics.xml",
     MVC + "models/OPNsense/GeoipStatistics/Menu/Menu.xml",
     MVC + "models/OPNsense/GeoipStatistics/ACL/ACL.xml",
     MVC + "views/OPNsense/GeoipStatistics/index.volt",
+    MVC + "views/OPNsense/GeoipStatistics/settings.volt",
     "opnsense/service/conf/actions.d/actions_geoipstatistics.conf",
+    "etc/inc/plugins.inc.d/geoipstatistics.inc",
+    "etc/rc.d/geoipstatistics",
+    "etc/rc.syshook.d/start/50-geoipstatistics",
+    "etc/rc.syshook.d/stop/50-geoipstatistics",
 )
+EXECUTABLES = frozenset(name for name in FILES if name.startswith("etc/rc."))
+STOP_SCRIPT = """#!/bin/sh
+if /usr/local/etc/rc.d/geoipstatistics onestatus >/dev/null 2>&1; then
+    /usr/local/etc/rc.d/geoipstatistics onestop || exit 1
+fi
+"""
+
 LICENSE_PATH = "share/doc/os-geoip-statistics/LICENSE"
 
 
@@ -54,7 +72,7 @@ def stage_package(root, work, abi, altabi):
         dest = base / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, dest)
-        dest.chmod(0o644)
+        dest.chmod(0o755 if name in EXECUTABLES else 0o644)
         total_size += dest.stat().st_size
     for directory, _, _ in os.walk(stage):
         Path(directory).chmod(0o755)
@@ -63,7 +81,7 @@ def stage_package(root, work, abi, altabi):
         "version": VERSION,
         "origin": "net/geoip-statistics",
         "comment": "GeoIP block statistics for OPNsense (preview)",
-        "desc": "Read-only GeoIP statistics reporting UI and collector preview for OPNsense.",
+        "desc": "GeoIP block statistics reporting, configurable incremental collector and native boot hooks for OPNsense.",
         "maintainer": "local@localhost",
         "www": "https://github.com/olfried/os-geoip-statistics",
         "prefix": PREFIX,
@@ -73,6 +91,9 @@ def stage_package(root, work, abi, altabi):
         "categories": ["net"],
         "licenses": ["BSD2CLAUSE"],
         "licenselogic": "single",
+        # Stop only our daemon before package removal/replacement. Keep data
+        # and config, and let the administrator apply settings after upgrade.
+        "scripts": {"pre-deinstall": STOP_SCRIPT, "pre-upgrade": STOP_SCRIPT},
     }
     (metadata / "+MANIFEST").write_text(json.dumps(manifest, indent=2) + "\n")
     plist = work / "pkg-plist"
@@ -85,8 +106,9 @@ def php_lint(stage):
     php = shutil.which("php")
     if php is None:
         raise RuntimeError("PHP CLI not available; build on OPNsense")
-    for path in stage.rglob("*.php"):
-        subprocess.run([php, "-l", str(path)], check=True)
+    for path in stage.rglob("*"):
+        if path.is_file() and path.suffix in (".php", ".inc"):
+            subprocess.run([php, "-l", str(path)], check=True)
 
 
 def build(root, output):
