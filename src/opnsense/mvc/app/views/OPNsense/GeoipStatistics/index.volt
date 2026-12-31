@@ -80,11 +80,11 @@
             <table class="table table-striped table-condensed" id="geoip-table">
                 <thead>
                     <tr>
-                        <th>{{ lang._('Country') }}</th>
-                        <th class="text-right">{{ lang._('Allowed packets') }}</th>
-                        <th class="text-right">{{ lang._('Blocked packets') }}</th>
-                        <th class="text-right">{{ lang._('Total') }}</th>
-                        <th class="text-right">{{ lang._('Block rate') }}</th>
+                        <th scope="col" aria-sort="none"><button type="button" class="btn btn-link geoip-sort" data-sort="country" style="padding:0;color:inherit;">{{ lang._('Country') }} <span class="geoip-sort-arrow" aria-hidden="true">⇅</span></button></th>
+                        <th scope="col" class="text-right" aria-sort="none"><button type="button" class="btn btn-link geoip-sort" data-sort="allowed" style="padding:0;color:inherit;">{{ lang._('Allowed packets') }} <span class="geoip-sort-arrow" aria-hidden="true">⇅</span></button></th>
+                        <th scope="col" class="text-right" aria-sort="none"><button type="button" class="btn btn-link geoip-sort" data-sort="blocked" style="padding:0;color:inherit;">{{ lang._('Blocked packets') }} <span class="geoip-sort-arrow" aria-hidden="true">⇅</span></button></th>
+                        <th scope="col" class="text-right" aria-sort="descending"><button type="button" class="btn btn-link geoip-sort" data-sort="total" style="padding:0;color:inherit;">{{ lang._('Total') }} <span class="geoip-sort-arrow" aria-hidden="true">▼</span></button></th>
+                        <th scope="col" class="text-right" aria-sort="none"><button type="button" class="btn btn-link geoip-sort" data-sort="rate" style="padding:0;color:inherit;">{{ lang._('Block rate') }} <span class="geoip-sort-arrow" aria-hidden="true">⇅</span></button></th>
                     </tr>
                 </thead>
                 <tbody></tbody>
@@ -129,6 +129,9 @@ $(function () {
     let mapFailed = false;
     let currentPeriod = null;
     let mapCountry = null;
+    let sortKey = "total";
+    let sortAscending = false;
+    const countryCollator = new Intl.Collator(undefined, {sensitivity:"base"});
     const label = (name) => $("#geoip-report-labels [data-label='" + name + "']").text();
     const svgNS = "http://www.w3.org/2000/svg";
     function svg(tag, attrs, value) {
@@ -286,6 +289,46 @@ $(function () {
         $(id).toggleClass("hidden", !visible);
     }
 
+    function sortCountries(countries, key, ascending, nameFor, hasAction, compareNames) {
+        const byName = (a, b) => compareNames(nameFor(a.country), nameFor(b.country)) ||
+            a.country.localeCompare(b.country);
+        function value(row) {
+            const total = row.allowed + row.blocked;
+            if (key === "total") return total;
+            if (key === "rate") return hasAction("allowed") && hasAction("blocked") && total > 0 ? row.blocked / total : null;
+            return hasAction(key) ? row[key] : null;
+        }
+        return countries.slice().sort((a, b) => {
+            if (key === "country") return (ascending ? 1 : -1) * byName(a, b);
+            const av = value(a), bv = value(b);
+            // Unavailable values sort last in either direction. A true zero
+            // is a numeric value, not missing data. Compare unrounded rates.
+            if (av === null || bv === null) return av === bv ? byName(a, b) : av === null ? 1 : -1;
+            return (ascending ? av - bv : bv - av) || byName(a, b);
+        });
+    }
+
+    function renderTable() {
+        if (!currentPeriod) return;
+        $("#geoip-table .geoip-sort").each(function () {
+            const button = $(this), selected = button.data("sort") === sortKey;
+            button.closest("th").attr("aria-sort", selected ? (sortAscending ? "ascending" : "descending") : "none");
+            button.find(".geoip-sort-arrow").text(selected ? (sortAscending ? "▲" : "▼") : "⇅");
+        });
+        const body = $("#geoip-table tbody").empty();
+        const rows = sortCountries(currentPeriod.countries, sortKey, sortAscending, countryName, available, countryCollator.compare);
+        rows.forEach(function (item) {
+            const name = countryName(item.country);
+            const row = $("<tr>").data("country", item.country).toggleClass("active", item.country === mapCountry);
+            row.append($("<td>").append($("<button>", {type:"button",class:"btn btn-link",style:"padding:0;text-align:left;"}).text(name === item.country ? name : name + " (" + item.country + ")").on("click", () => chooseCountry(item.country))));
+            row.append($("<td>", {class:"text-right text-success"}).text(valueFor("allowed", item.allowed)));
+            row.append($("<td>", {class:"text-right text-danger"}).text(valueFor("blocked", item.blocked)));
+            row.append($("<td>", {class:"text-right"}).text(numbers.format(item.blocked + item.allowed)));
+            row.append($("<td>", {class:"text-right"}).text(rate(item)));
+            body.append(row);
+        });
+    }
+
     function render() {
         if (!report || report.status !== "ok") {
             return;
@@ -313,17 +356,7 @@ $(function () {
         show("#geoip-stale", !collected || Date.now() - collected.getTime() > 660000);
         show("#geoip-incomplete", period.checkpoint_days < period.period_days);
         show("#geoip-malformed", report.malformed_records > 0);
-        const body = $("#geoip-table tbody").empty();
-        period.countries.forEach(function (item) {
-            const name = countryName(item.country);
-            const row = $("<tr>").data("country", item.country);
-            row.append($("<td>").append($("<button>", {type:"button",class:"btn btn-link",style:"padding:0;text-align:left;"}).text(name === item.country ? name : name + " (" + item.country + ")").on("click", () => chooseCountry(item.country))));
-            row.append($("<td>", {class:"text-right text-success"}).text(valueFor("allowed", item.allowed)));
-            row.append($("<td>", {class:"text-right text-danger"}).text(valueFor("blocked", item.blocked)));
-            row.append($("<td>", {class:"text-right"}).text(numbers.format(item.blocked + item.allowed)));
-            row.append($("<td>", {class:"text-right"}).text(rate(item)));
-            body.append(row);
-        });
+        renderTable();
         renderTrend(period);
         renderMap();
         show("#geoip-empty", period.countries.length === 0);
@@ -367,6 +400,12 @@ $(function () {
     }
 
     $("#geoip-period").on("change", render);
+    $("#geoip-table .geoip-sort").on("click", function () {
+        const key = $(this).data("sort");
+        sortAscending = sortKey === key ? !sortAscending : key === "country";
+        sortKey = key;
+        renderTable();
+    });
     $("#geoip-refresh").on("click", () => refresh());
     $("#geoip-map-metric").on("change", renderMap);
     $.ajax({url:"/ui/js/geoipstatistics/world.json",dataType:"json",cache:true,timeout:10000})
