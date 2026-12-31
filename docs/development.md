@@ -97,7 +97,7 @@ complete historical traffic. A subsequent report does not reclassify old counts.
 
 The module provides a native MVC page intended for **Reporting → GeoIP Statistics**,
 with today, yesterday, rolling seven and thirty calendar days, and year to date, an aggregated country
-table, local map, timeline and explicit unknown-country and log-coverage information. It can refresh automatically every 30 seconds. The current unfinished hour or day is shaded and its actual counts are displayed separately; only completed intervals are connected in the trend. Block percentages compare selected logged pass and block records only, not all network traffic, connections or attackers. It uses
+table, local map, timeline and explicit unknown-country and log-coverage information. It can refresh automatically every 30 seconds. The trend shows only completed intervals; the unfinished hour or day and future placeholders are omitted. Missing historical values remain gaps. Period totals still include collected records from the current interval. Block percentages compare selected logged pass and block records only, not all network traffic, connections or attackers. It uses
 OPNsense's documented [controllers and views](https://docs.opnsense.org/development/frontend/controller.html),
 [ACL](https://docs.opnsense.org/development/components/acl.html), and
 [configd](https://docs.opnsense.org/development/backend/configd.html) mechanisms.
