@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from service import read_settings, discover_rules, Settings, main, apply
+from service import read_settings, discover_rules, suggest_geoip_pair, Settings, main, apply
 
 
 class ServiceTests(unittest.TestCase):
@@ -77,6 +77,36 @@ block drop in log quick on bridge0 inet all label "{self.hash_label}"
         self.config.write_text(self.config.read_text().replace("<retention>90</retention>", "<retention>1</retention>"))
         with self.assertRaises(ValueError):
             read_settings(self.config)
+
+    def test_suggest_geoip_pair_from_loaded_policy(self):
+        cfg = ET.fromstring("""<opnsense><OPNsense><Firewall><Alias><aliases>
+            <alias><name>REGIONS</name><type>geoip</type><enabled>1</enabled></alias>
+            <alias><name>OTHER_NETS</name><type>network</type><enabled>1</enabled></alias>
+            </aliases></Alias></Firewall></OPNsense></opnsense>""")
+        allow = f'pass in log quick on bridge0 inet from <REGIONS> to <DST> flags S/SA keep state label "{self.uuid}"'
+        block = f'block drop in log quick on bridge0 inet from any to <DST> label "{self.hash_label}"'
+        system = 'block drop in log inet all label "' + 'b'*32 + '"'
+        self.assertEqual(suggest_geoip_pair('\n'.join([system, allow, block]), cfg),
+                         {"pass": self.uuid, "block": self.hash_label, "alias": "REGIONS"})
+        self.assertIsNone(suggest_geoip_pair(block + '\n' + allow, cfg))
+        self.assertIsNone(suggest_geoip_pair(allow.replace('REGIONS', 'OTHER_NETS') + '\n' + block, cfg))
+        self.assertIsNone(suggest_geoip_pair(allow + '\n' + block.replace('bridge0', 'bridge1'), cfg))
+        self.assertIsNone(suggest_geoip_pair(allow + '\n' + block.replace('<DST>', '<OTHER>'), cfg))
+        self.assertIsNone(suggest_geoip_pair(allow + '\n' + block.replace('inet ', 'inet6 '), cfg))
+        self.assertIsNone(suggest_geoip_pair(allow + '\n' + block.replace('from any', 'from ! <OTHER_NETS>'), cfg))
+        self.assertIsNone(suggest_geoip_pair(allow + '\n' + block.replace('in log quick', 'out log quick'), cfg))
+        self.assertIsNone(suggest_geoip_pair(allow + '\n' + block.replace('in log quick', 'in quick'), cfg))
+        self.assertIsNone(suggest_geoip_pair(allow + '\n' + block + '\n' + block.replace(self.hash_label, 'c'*32), cfg))
+        self.assertIsNone(suggest_geoip_pair(allow + '\n' + allow.replace('bridge0', 'bridge1') + '\n' + block, cfg))
+        self.assertEqual(suggest_geoip_pair(allow + '\n' + block.replace('from any', 'from ! <REGIONS>'), cfg)["block"], self.hash_label)
+
+    def test_suggest_pair_respects_protocol_and_port(self):
+        cfg = ET.fromstring('<opnsense><OPNsense><Firewall><Alias><aliases><alias><name>REGIONS</name><type>geoip</type></alias></aliases></Alias></Firewall></OPNsense></opnsense>')
+        allow = f'pass in log quick on bridge0 inet proto tcp from <REGIONS> to <DST> port = https flags S/SA keep state label "{self.uuid}"'
+        block = f'block drop in log quick on bridge0 inet proto tcp from any to <DST> port = https label "{self.hash_label}"'
+        self.assertIsNotNone(suggest_geoip_pair(allow + '\n' + block, cfg))
+        self.assertIsNone(suggest_geoip_pair(allow + '\n' + block.replace('https', 'ssh'), cfg))
+        self.assertIsNone(suggest_geoip_pair(allow + '\n' + block.replace('proto tcp', 'proto udp'), cfg))
 
     @patch("service.read_settings", return_value=Settings(False, (), 10))
     @patch("service.storage.main")

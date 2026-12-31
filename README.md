@@ -2,14 +2,14 @@
 
 Native GeoIP traffic statistics for OPNsense.
 
-**Status: 0.3.2 preview. Reporting, offline world map and pass/block statistics verified on an OPNsense 26.7.11p3 test host. Version 0.3.2 adds sortable country-table columns; retention and reboot still need target testing.**
+**Status: 0.3.3 preview. Reporting, offline world map and pass/block statistics verified on an OPNsense 26.7.11p3 test host. Version 0.3.3 simplifies settings and proposes an unambiguous loaded GeoIP rule pair. Retention and reboot still need target testing.**
 
 See [0.3.0 upgrade instructions](docs/upgrade-0.3.md) and [previous release notes](docs/upgrade-0.2.md).
 
 ## First release
 
 - Reporting → GeoIP Statistics
-- Select logged inbound pass and block rules by stable rule identifier and action, displaying the configured descriptions.
+- Select logged inbound pass and block rules by stable rule identifier and action. Settings show selected descriptions, with advanced manual selection and an optional suggestion for an unambiguous loaded GeoIP allow/block pair. Suggestions never change the firewall policy or save automatically.
 - Aggregate logged passed and blocked packets by source country, daily and hourly time period. Show an offline interactive country map, timeline and block share.
 - Persist statistics across restarts using SQLite, with optional retention (unlimited by default).
 - Native OPNsense MVC/API frontend and configd integration.
@@ -145,7 +145,7 @@ anything, and does not change firewall settings. The staging logic is tested
 locally; the actual FreeBSD package build must be validated on the target.
 
 After reviewing the resulting package, on the test firewall only, install it with
-`pkg add /path/to/os-geoip-statistics-0.3.2.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
+`pkg add /path/to/os-geoip-statistics-0.3.3.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
 To display existing aggregate data, place a stopped collector's SQLite snapshot
 at the default database path, owned by root, with directory mode 0700 and file
 mode 0600. Do not copy raw firewall logs. Do not overwrite an existing DB.

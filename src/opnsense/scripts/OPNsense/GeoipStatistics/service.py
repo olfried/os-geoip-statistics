@@ -1,5 +1,6 @@
 """Fixed-path administrative backend for the GeoIP statistics service."""
 import argparse
+from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass
 import fcntl
@@ -113,6 +114,53 @@ def block_rule_kind(expression):
     return known.get(expression, "unnamed")
 
 
+def suggest_geoip_pair(pf_text, config_root):
+    """Suggest only an unambiguous loaded GeoIP allow/catch-all block pair.
+
+    Recognize the actual GeoIP alias type, matching interface, address family,
+    protocol, destination and optional destination port, and quick rule order.
+    Unrecognized PF syntax or multiple plausible pairs require manual selection.
+    This is a reporting suggestion only, not a firewall policy analysis.
+    """
+    aliases = config_root.findall("./OPNsense/Firewall/Alias/aliases/alias")
+    geoip = {alias.findtext("name", "") for alias in aliases
+             if alias.findtext("type", "") == "geoip" and alias.findtext("enabled", "1") == "1"}
+    if not geoip:
+        return None
+    scope = r"on (?P<interface>[\w.:-]+) (?P<family>inet6?)(?: proto (?P<proto>[\w-]+))? from "
+    destination = r" to (?P<destination>\S+)(?P<port> port (?:= )?\S+)?"
+    pass_pattern = re.compile(r"pass in log quick " + scope + r"<(?P<alias>[^<>\s]+)>" + destination + r"(?: flags \S+)?(?: keep state)?")
+    block_pattern = re.compile(r"block (?:drop|return|return-rst) in log quick " + scope + r"(?P<source>any|!\s*<[^<>\s]+>)" + destination)
+    scope_keys = ("interface", "family", "proto", "destination", "port")
+    occurrences = Counter()
+    passes, blocks = [], []
+    for position, line in enumerate(pf_text.splitlines()):
+        match = RULE_LABEL.search(line)
+        if not match:
+            continue
+        rule_id = match.group(1)
+        expression = line.split(' label "', 1)[0].strip()
+        action = expression.split()[0] if expression else ""
+        occurrences[(rule_id, action)] += 1
+        allow = pass_pattern.fullmatch(expression)
+        deny = block_pattern.fullmatch(expression)
+        if allow and allow["alias"] in geoip:
+            passes.append((position, rule_id, allow))
+        if deny:
+            blocks.append((position, rule_id, deny))
+    pairs = []
+    for pass_pos, pass_id, allow in passes:
+        for block_pos, block_id, deny in blocks:
+            if pass_pos >= block_pos or occurrences[(pass_id, "pass")] != 1 or occurrences[(block_id, "block")] != 1:
+                continue
+            if any(allow[key] != deny[key] for key in scope_keys):
+                continue
+            if deny["source"] != "any" and re.sub(r"\s+", "", deny["source"]) != "!<" + allow["alias"] + ">":
+                continue
+            pairs.append({"block": block_id, "pass": pass_id, "alias": allow["alias"]})
+    return pairs[0] if len(pairs) == 1 else None
+
+
 def rc(action):
     return subprocess.run([RC, action], capture_output=True, text=True, timeout=90)
 
@@ -173,7 +221,9 @@ def main(argv=None):
         if action == "rules":
             result = subprocess.run(["/sbin/pfctl", "-sr"], capture_output=True,
                                     text=True, check=True, timeout=10)
-            payload = {"status": "ok", "candidates": discover_rules(result.stdout, ET.parse(CONFIG).getroot()),
+            config_root = ET.parse(CONFIG).getroot()
+            payload = {"status": "ok", "candidates": discover_rules(result.stdout, config_root),
+                       "suggested_pair": suggest_geoip_pair(result.stdout, config_root),
                        "database_rules": database_rules(), "database_pass_rules": database_rules(key="pass_rules")}
         elif action == "status":
             payload = state()

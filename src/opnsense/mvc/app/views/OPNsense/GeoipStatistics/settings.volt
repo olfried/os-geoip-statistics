@@ -26,14 +26,36 @@
             </div>
         </div>
         <div class="form-group">
-            <label class="col-sm-3 control-label">{{ lang._('Rules to count') }}</label>
+            <label class="col-sm-3 control-label">{{ lang._('Traffic statistics') }}</label>
             <div class="col-sm-9">
-                <p class="help-block">{{ lang._('Select logged inbound firewall rules. This selection only affects reporting, not the firewall policy. Up to 16 rules in total.') }}</p>
-                <h4><i class="fa fa-ban text-danger"></i> {{ lang._('Blocked traffic') }}</h4>
-                <div id="geoip-block-rules" class="geoip-rule-list" style="max-height: 360px; overflow-y: auto;"></div>
-                <h4><i class="fa fa-check text-success"></i> {{ lang._('Allowed traffic') }}</h4>
-                <div id="geoip-pass-rules" class="geoip-rule-list" style="max-height: 360px; overflow-y: auto;"></div>
-                <p class="help-block">{{ lang._('Only loaded logged rules with supported identifiers are offered. Previously selected rules remain visible even if no longer loaded. Newly selected rules backfill retained logs.') }}</p>
+                <p class="help-block">{{ lang._('Count the matching allow and block rules to compare logged GeoIP traffic. This does not change firewall policy.') }}</p>
+                <div class="panel panel-default" style="margin-bottom: 10px;">
+                    <div class="panel-body" style="padding: 12px 15px;">
+                        <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px; margin-bottom: 9px;">
+                            <strong style="min-width: 130px;"><i class="fa fa-check text-success"></i> {{ lang._('Allowed traffic') }}</strong>
+                            <span id="geoip-summary-pass">–</span>
+                        </div>
+                        <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px;">
+                            <strong style="min-width: 130px;"><i class="fa fa-ban text-danger"></i> {{ lang._('Blocked traffic') }}</strong>
+                            <span id="geoip-summary-block">–</span>
+                        </div>
+                        <p class="help-block" id="geoip-pair-hint" style="margin: 8px 0 0;"></p>
+                        <div id="geoip-suggestion" class="hidden" style="margin-top: 12px;">
+                            <p id="geoip-suggestion-text" class="text-muted"></p>
+                            <button type="button" class="btn btn-default btn-sm" id="geoip-recommend" disabled>{{ lang._('Use suggested GeoIP pair') }}</button>
+                        </div>
+                    </div>
+                </div>
+                <details id="geoip-advanced-rules" style="padding: 6px 0;">
+                    <summary style="cursor: pointer;">{{ lang._('Advanced: change rule selection') }}</summary>
+                    <div style="padding-top: 8px;">
+                        <h4><i class="fa fa-check text-success"></i> {{ lang._('Allowed traffic') }}</h4>
+                        <div id="geoip-pass-rules" class="geoip-rule-list" style="max-height: 320px; overflow-y: auto;"></div>
+                        <h4><i class="fa fa-ban text-danger"></i> {{ lang._('Blocked traffic') }}</h4>
+                        <div id="geoip-block-rules" class="geoip-rule-list" style="max-height: 320px; overflow-y: auto;"></div>
+                        <p class="help-block">{{ lang._('Select up to 16 logged inbound rules. Previously selected rules remain visible even if no longer loaded. Newly selected rules backfill retained logs.') }}</p>
+                    </div>
+                </details>
             </div>
         </div>
         <div class="form-group">
@@ -63,7 +85,11 @@
         <span data-label="details">{{ lang._('Technical PF rule') }}</span>
         <span data-label="no-rules">{{ lang._('No matching logged rules found.') }}</span>
         <span data-label="confirm-retention">{{ lang._('Apply retention? Expired statistics will be permanently deleted and cannot be recovered by increasing the retention period.') }}</span>
-        <span data-label="loaded">{{ lang._('Settings loaded. Select a rule and enable the collector.') }}</span>
+        <span data-label="loaded">{{ lang._('Settings loaded.') }}</span>
+        <span data-label="none-selected">{{ lang._('No rule selected') }}</span>
+        <span data-label="both-recommended">{{ lang._('Select both traffic types for a meaningful block rate. Block-only or allow-only reporting is also possible.') }}</span>
+        <span data-label="suggestion">{{ lang._('Suggested GeoIP rule pair (replaces the current reporting selection)') }}</span>
+        <span data-label="review-suggestion">{{ lang._('Suggested rules selected. Review and save to apply.') }}</span>
         <span data-label="error">{{ lang._('Unable to load settings or rules.') }}</span>
         <span data-label="invalid">{{ lang._('Select up to 16 rules (at least one when enabled) and an interval of 10–300 seconds.') }}</span>
         <span data-label="saving">{{ lang._('Saving settings and applying collector configuration…') }}</span>
@@ -81,12 +107,14 @@ $(function () {
     const label = (name) => $("#geoip-settings-labels [data-label='" + name + "']").text();
     let busy = true;
     let originalRetention = 0;
+    let ruleCandidates = [];
+    let suggestedPair = null;
     function message(name, severity) {
         $("#geoip-settings-message").attr("class", "alert alert-" + severity).text(label(name));
     }
     function controls(enabled) {
         busy = !enabled;
-        $("#geoip-enabled, #geoip-interval, #geoip-retention, #geoip-apply, #geoip-status, .geoip-rule-list input").prop("disabled", !enabled);
+        $("#geoip-enabled, #geoip-interval, #geoip-retention, #geoip-apply, #geoip-status, #geoip-recommend, .geoip-rule-list input").prop("disabled", !enabled);
     }
     function showState(data) {
         $("#geoip-state").text(!data || data.status !== "ok" ? label("status-error") :
@@ -104,6 +132,9 @@ $(function () {
         const entities = {"&lt;": "<", "&gt;": ">", "&amp;": "&", "&quot;": '"', "&#039;": "'", "&#39;": "'", "&#34;": '"', "&#60;": "<", "&#62;": ">", "&#38;": "&", "&apos;": "'"};
         return String(value || "").replace(/&(?:lt|gt|amp|quot|apos|#039|#39|#34|#60|#62|#38);/g, (entity) => entities[entity]);
     }
+    function ruleTitle(rule) {
+        return plain(rule.description) || label(rule.kind || "unnamed") || label("unnamed");
+    }
     function renderRules(containerId, candidates, selected) {
         const container = $(containerId).empty();
         const seen = new Set();
@@ -112,14 +143,16 @@ $(function () {
         for (const rule of sorted) {
             seen.add(rule.id);
             const input = $("<input>", {type: "checkbox", value: rule.id}).prop("checked", selected.includes(rule.id));
-            const title = plain(rule.description) || label(rule.kind || "unnamed") || label("unnamed");
+            const title = ruleTitle(rule);
             const item = $("<label>").append(input, $("<strong>").text(" " + title));
             const conditions = $("<div>", {class: "text-muted", style: "padding-left: 20px; overflow-wrap: anywhere;"}).text(plain(rule.summary));
             const details = $("<details>", {style: "margin: 2px 0 6px 20px;"}).append(
                 $("<summary>", {class: "text-muted"}).text(label("details")),
                 $("<code>", {style: "white-space: normal; overflow-wrap: anywhere;"}).text(plain(rule.expression))
             );
-            container.append($("<div>", {class: "checkbox", style: "padding-bottom: 5px; border-bottom: 1px solid rgba(128,128,128,.18);"}).append(item, conditions, details));
+            const row = $("<div>", {class: "checkbox", style: "padding-bottom: 5px; border-bottom: 1px solid rgba(128,128,128,.18);"}).append(item);
+            if (!rule.description && rule.kind === "unnamed") row.append(conditions);
+            container.append(row.append(details));
         }
         for (const id of selected) {
             if (!seen.has(id)) {
@@ -130,6 +163,30 @@ $(function () {
         }
         if (!container.children().length) container.append($("<p>", {class: "text-muted"}).text(label("no-rules")));
     }
+    function selectedRules(action) {
+        return $("#geoip-" + action + "-rules input:checked").map(function () { return this.value; }).get();
+    }
+    function selectedName(id, action) {
+        const rule = ruleCandidates.find(candidate => candidate.id === id && candidate.action === action);
+        return rule ? ruleTitle(rule) : label("not-loaded") + " (" + id + ")";
+    }
+    function drawSelection() {
+        const blocks = selectedRules("block"), passes = selectedRules("pass");
+        for (const [action, ids] of [["pass", passes], ["block", blocks]]) {
+            const target = $("#geoip-summary-" + action).empty();
+            if (!ids.length) target.append($("<span>", {class:"text-muted"}).text(label("none-selected")));
+            else ids.forEach((id, i) => {
+                if (i) target.append(document.createElement("br"));
+                target.append($("<span>").text(selectedName(id, action)));
+            });
+        }
+        $("#geoip-pair-hint").text(!blocks.length || !passes.length ? label("both-recommended") : "");
+        const matches = suggestedPair && blocks.length === 1 && passes.length === 1 && blocks[0] === suggestedPair.block && passes[0] === suggestedPair.pass;
+        $("#geoip-suggestion").toggleClass("hidden", !suggestedPair || matches);
+        if (suggestedPair) {
+            $("#geoip-suggestion-text").text(label("suggestion") + ": " + selectedName(suggestedPair.pass, "pass") + " / " + selectedName(suggestedPair.block, "block"));
+        }
+    }
     $.when(get("settings/get"), get("service/rules")).done(function (settings, rules) {
         const general = settings[0] && settings[0].geoipstatistics && settings[0].geoipstatistics.general;
         const data = rules[0];
@@ -137,6 +194,10 @@ $(function () {
             message("error", "danger");
             return;
         }
+        ruleCandidates = data.candidates;
+        const proposed = data.suggested_pair;
+        suggestedPair = proposed && ruleCandidates.some(r => r.action === "block" && r.id === proposed.block) &&
+            ruleCandidates.some(r => r.action === "pass" && r.id === proposed.pass) ? proposed : null;
         let selected = general.rules ? String(general.rules).split(",") : [];
         let passSelected = general.pass_rules ? String(general.pass_rules).split(",") : [];
         if (!selected.length && !passSelected.length) {
@@ -149,15 +210,28 @@ $(function () {
         $("#geoip-retention").val(String(originalRetention));
         renderRules("#geoip-block-rules", data.candidates.filter(rule => rule.action === "block"), selected);
         renderRules("#geoip-pass-rules", data.candidates.filter(rule => rule.action === "pass"), passSelected);
+        drawSelection();
+        if (!selected.length && !passSelected.length && !suggestedPair) $("#geoip-advanced-rules").prop("open", true);
         controls(true);
         message("loaded", "info");
         refreshStatus();
     }).fail(() => message("error", "danger"));
+    $(".geoip-rule-list").on("change", "input", drawSelection);
+    $("#geoip-recommend").on("click", function () {
+        if (busy || !suggestedPair) return;
+        for (const action of ["pass", "block"]) {
+            $("#geoip-" + action + "-rules input").each(function () {
+                this.checked = this.value === suggestedPair[action];
+            });
+        }
+        drawSelection();
+        message("review-suggestion", "info");
+    });
     $("#geoip-status").on("click", refreshStatus);
     $("#geoip-apply").on("click", function () {
         if (busy) return;
-        const chosen = $("#geoip-block-rules input:checked").map(function () { return this.value; }).get();
-        const passChosen = $("#geoip-pass-rules input:checked").map(function () { return this.value; }).get();
+        const chosen = selectedRules("block");
+        const passChosen = selectedRules("pass");
         const count = chosen.length + passChosen.length;
         const retention = Number($("#geoip-retention").val());
         const enabled = $("#geoip-enabled").prop("checked");
