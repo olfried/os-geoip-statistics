@@ -26,7 +26,28 @@ class WorldMapTests(unittest.TestCase):
             const assert = require('node:assert/strict');
             const bins = mapColorScale('blocked', 6286);
             assert.deepEqual(bins.map(b => b.min), [0,1,10,100,500,1000,2500,5000]);
-            assert.equal(new Set(bins.map(b => b.color)).size, 8);
+            assert.deepEqual(bins.map(b => b.color), [
+                '#dedede','#fff2b0','#ffd54f','#ffab40','#f57c00','#ef4444','#b91c1c','#7f1d1d'
+            ]);
+            const allowedBins = mapColorScale('allowed',6286);
+            assert.deepEqual(allowedBins.map(b => b.color), [
+                '#dedede','#e1efff','#b8d7f6','#86b7e7','#5895ce','#2b73b5','#1a518b','#102f58'
+            ]);
+            // Positive count bands must become progressively darker. Zero
+            // is neutral gray in both metrics, rather than a safety signal.
+            const luminance = hex => {
+                const [r,g,b] = hex.slice(1).match(/../g).map(v => {
+                    const x = parseInt(v,16)/255;
+                    return x <= 0.04045 ? x/12.92 : ((x+0.055)/1.055)**2.4;
+                });
+                return 0.2126*r+0.7152*g+0.0722*b;
+            };
+            for (const scale of [bins,allowedBins]) {
+                assert.equal(new Set(scale.map(b => b.color)).size,8);
+                for (let i=2;i<scale.length;i++) {
+                    assert(luminance(scale[i].color)<luminance(scale[i-1].color));
+                }
+            }
             for(let i=0;i<bins.length;i++) {
                 assert.equal(mapShade(bins,bins[i].min),bins[i].color);
                 if(i+1<bins.length) {

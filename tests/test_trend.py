@@ -38,6 +38,9 @@ class TrendTests(unittest.TestCase):
             renderTrend({series:data});
             const paths = graph.children.filter(n=>n.tag==='path');
             assert.equal(paths.length,2);
+            assert.deepEqual(paths.map(p=>p.attrs.stroke),[
+                'var(--geoip-allowed-color)','var(--geoip-blocked-color)'
+            ]);
             // One line segment per traffic type: the two completed hours only.
             assert(paths.every(n=>(n.attrs.d.match(/L/g)||[]).length===1));
             assert.equal(graph.children.filter(n=>n.tag==='circle').length,4);

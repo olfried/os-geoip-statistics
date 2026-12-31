@@ -61,11 +61,12 @@ class DashboardWidgetTests(unittest.TestCase):
                     this.content = '';
                     this.children = [];
                 }
-                css() { return this }
+                css(styles) { this.styles = {...this.styles, ...styles}; return this }
                 attr(key, value) { this.attrs[key] = value; return this }
                 text(value) { this.content = String(value); return this }
                 append(...items) { this.children.push(...items); return this }
                 empty() { this.content = ''; this.children = []; return this }
+                get descendants() { return [this, ...this.children.flatMap(child=>child.descendants)]; }
                 get allText() {
                     return [this.content, ...this.children.map(child=>child.allText)].join(' ');
                 }
@@ -79,7 +80,7 @@ class DashboardWidgetTests(unittest.TestCase):
                 widget.translations = new Proxy({}, {get: (_,key)=>key});
                 widget.numbers = new Intl.NumberFormat('en-US');
                 widget.percentages = new Intl.NumberFormat('en-US', {style:'percent'});
-                widget.names = null;
+                widget.names = {of: code => code === 'DE' ? 'Deutschland' : code};
                 widget.getWidgetConfig = async () => ({ranking:'blocked'});
                 const detached = widget.getMarkup();
                 assert.equal(detached.attrs.id, 'geoip-statistics-content-test-instance');
@@ -99,7 +100,14 @@ class DashboardWidgetTests(unittest.TestCase):
                 assert.match(visible.allText,/1,200/);
                 assert.match(visible.allText,/300/);
                 assert.match(visible.allText,/20%/);
-                assert.match(visible.allText,/DE/);
+                assert.match(visible.allText,/Deutschland/);
+                const nodes = visible.descendants;
+                const country = nodes.find(n=>n.attrs.title==='Deutschland (DE)');
+                assert.equal(country.styles.whiteSpace,'nowrap');
+                assert.equal(country.styles.textOverflow,'ellipsis');
+                assert(nodes.some(n=>n.content==='1,200' && n.attrs.style.includes('#2066a6')));
+                assert(nodes.some(n=>n.content==='300' && n.attrs.style.includes('#b91c1c')));
+                assert(widget.getGridOptions().minH>=360);
                 assert.equal(detached.allText.trim(),'loading');
                 widget.ajaxCall = async () => ({status:'unavailable'});
                 await widget.onWidgetTick();

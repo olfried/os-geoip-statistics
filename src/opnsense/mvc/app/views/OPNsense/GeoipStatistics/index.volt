@@ -1,3 +1,17 @@
+<style>
+    #geoip-statistics {
+        --geoip-allowed-color: #2066a6;
+        --geoip-blocked-color: #b91c1c;
+    }
+    @supports (color: light-dark(black, white)) {
+        #geoip-statistics {
+            --geoip-allowed-color: light-dark(#2066a6, #89c4ff);
+            --geoip-blocked-color: light-dark(#b91c1c, #ff9494);
+        }
+    }
+    #geoip-statistics .geoip-allowed { color: var(--geoip-allowed-color); }
+    #geoip-statistics .geoip-blocked { color: var(--geoip-blocked-color); }
+</style>
 <div class="content-box" id="geoip-statistics">
     <div class="table-responsive">
         <div class="form-inline" style="padding: 15px 0;">
@@ -33,11 +47,11 @@
             <div class="row">
                 <div class="col-sm-3"><div class="well well-sm">
                     <span class="text-muted">{{ lang._('Logged allowed packets') }}</span>
-                    <h3 id="geoip-allowed" class="text-success" style="margin: 6px 0;">–</h3>
+                    <h3 id="geoip-allowed" class="geoip-allowed" style="margin: 6px 0;">–</h3>
                 </div></div>
                 <div class="col-sm-3"><div class="well well-sm">
                     <span class="text-muted">{{ lang._('Logged blocked packets') }}</span>
-                    <h3 id="geoip-total" class="text-danger" style="margin: 6px 0;">–</h3>
+                    <h3 id="geoip-total" class="geoip-blocked" style="margin: 6px 0;">–</h3>
                 </div></div>
                 <div class="col-sm-3"><div class="well well-sm">
                     <span class="text-muted">{{ lang._('Block rate (logged packets)') }}</span>
@@ -72,14 +86,14 @@
             <div class="panel panel-default">
                 <div class="panel-heading"><strong>{{ lang._('Traffic over time') }}</strong></div>
                 <div class="panel-body">
-                    <p class="text-muted"><span class="text-success">●</span> {{ lang._('Allowed packets') }} &nbsp; <span class="text-danger">●</span> {{ lang._('Blocked packets') }}</p>
+                    <p class="text-muted"><span class="geoip-allowed">●</span> {{ lang._('Allowed packets') }} &nbsp; <span class="geoip-blocked">●</span> {{ lang._('Blocked packets') }}</p>
                     <svg id="geoip-trend" viewBox="0 0 900 250" width="100%" role="group" aria-label="{{ lang._('Traffic timeline') }}" style="max-height: 280px;"></svg>
                     <div class="hidden" id="geoip-current-bucket" style="border-left:3px solid #c99a36;padding:8px 12px;margin:6px 0 12px; background:rgba(201,154,54,.09);">
                         <strong id="geoip-current-label"></strong>
                         <span class="text-muted" style="margin-left:10px;">{{ lang._('Shown in the trend once the period is complete.') }}</span>
                         <div style="display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:3px;">
-                            <span class="text-success">{{ lang._('Allowed packets') }}: <strong id="geoip-current-allowed"></strong></span>
-                            <span class="text-danger">{{ lang._('Blocked packets') }}: <strong id="geoip-current-blocked"></strong></span>
+                            <span class="geoip-allowed">{{ lang._('Allowed packets') }}: <strong id="geoip-current-allowed"></strong></span>
+                            <span class="geoip-blocked">{{ lang._('Blocked packets') }}: <strong id="geoip-current-blocked"></strong></span>
                         </div>
                     </div>
                     <p class="help-block hidden" id="geoip-hourly-partial">{{ lang._('Earlier daily totals have no hourly breakdown. Hourly values show only newly collected records.') }}</p>
@@ -100,7 +114,7 @@
             <p class="text-muted">{{ lang._('Unknown country') }}: <span id="geoip-unknown">–</span> · <span id="geoip-retention-note"></span></p>
             <p id="geoip-empty" class="text-muted hidden">{{ lang._('No matching records collected for this period.') }}</p>
             <p class="text-muted">
-                {{ lang._('Statistics include logged packets only. Collected log files do not guarantee complete traffic coverage.') }}
+                {{ lang._('Statistics include logged packets only. Colors indicate volume, not country risk. Collected log files do not guarantee complete traffic coverage.') }}
             </p>
         </div>
     </div>
@@ -179,8 +193,8 @@ $(function () {
         const limits = [0, 1, 10 * factor, 100 * factor, 500 * factor,
                         1000 * factor, 2500 * factor, 5000 * factor];
         const palette = metric === "blocked" ?
-            ["#dedede", "#fff0ad", "#fbc64a", "#f49037", "#e34c36", "#c62c74", "#763da0", "#30235f"] :
-            ["#dedede", "#e1f3bd", "#a6d96a", "#58c0a3", "#1e99af", "#257bc1", "#3d50a6", "#32245b"];
+            ["#dedede", "#fff2b0", "#ffd54f", "#ffab40", "#f57c00", "#ef4444", "#b91c1c", "#7f1d1d"] :
+            ["#dedede", "#e1efff", "#b8d7f6", "#86b7e7", "#5895ce", "#2b73b5", "#1a518b", "#102f58"];
         return limits.map((min, index) => ({min, max: index < limits.length - 1 ? limits[index + 1] - 1 : Infinity, color: palette[index]}));
     }
     function mapShade(bins, count) {
@@ -288,7 +302,7 @@ $(function () {
                 graph.append(svg("text", {x:xpos(i),y:bottom+17,"text-anchor":"middle","font-size":"10",fill:"currentColor"}, row.label.length > 5 ? row.label.slice(5) : row.label));
             }
         });
-        for (const [action,color] of [["allowed","#248447"],["blocked","#c3373c"]]) {
+        for (const [action,color] of [["allowed","var(--geoip-allowed-color)"],["blocked","var(--geoip-blocked-color)"]]) {
             if (!available(action)) continue;
             let path = "", last = false;
             completed.forEach((row,i) => {
@@ -357,8 +371,8 @@ $(function () {
             const name = countryName(item.country);
             const row = $("<tr>").data("country", item.country).toggleClass("active", item.country === mapCountry);
             row.append($("<td>").append($("<button>", {type:"button",class:"btn btn-link",style:"padding:0;text-align:left;"}).text(name === item.country ? name : name + " (" + item.country + ")").on("click", () => chooseCountry(item.country))));
-            row.append($("<td>", {class:"text-right text-success"}).text(valueFor("allowed", item.allowed)));
-            row.append($("<td>", {class:"text-right text-danger"}).text(valueFor("blocked", item.blocked)));
+            row.append($("<td>", {class:"text-right " + (item.allowed > 0 && available("allowed") ? "geoip-allowed" : "text-muted")}).text(valueFor("allowed", item.allowed)));
+            row.append($("<td>", {class:"text-right " + (item.blocked > 0 && available("blocked") ? "geoip-blocked" : "text-muted")}).text(valueFor("blocked", item.blocked)));
             row.append($("<td>", {class:"text-right"}).text(numbers.format(item.blocked + item.allowed)));
             row.append($("<td>", {class:"text-right"}).text(rate(item)));
             body.append(row);
