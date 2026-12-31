@@ -2,7 +2,7 @@
 
 Native GeoIP traffic statistics for OPNsense.
 
-**Status: 0.2.0 preview. Version 0.1.0 package and reporting UI verified on OPNsense 26.7.11p3; new service and settings require on-device testing.**
+**Status: 0.2.1 preview. Reporting, settings and incremental collection tested on OPNsense 26.7.11p3 with 0.2.0. Version 0.2.1 corrects the dashboard service registration and package manifest; target verification and reboot testing are pending.**
 
 See [upgrade instructions](docs/upgrade-0.2.md).
 
@@ -139,13 +139,13 @@ python3 -B tools/build_package.py --output /root/geoip-test
 
 This invokes the target's native `pkg create` with an explicit staging root,
 manifest and packing list. Only plugin sources and LICENSE are included; no
-existing database, logs or appliance configuration files are packaged. Package removal/upgrade hooks stop only the plugin's own service.
+existing database, logs or appliance configuration files are packaged. The package removal hook stops only the plugin's own service. Before an upgrade, stop the collector explicitly (`service geoipstatistics onestop` if running) and back up the database while stopped. Start it again after installing and refreshing configd if enabled.
 It lints plugin PHP files before creating the package. Building does not install
 anything, and does not change firewall settings. The staging logic is tested
 locally; the actual FreeBSD package build must be validated on the target.
 
 After reviewing the resulting package, on the test firewall only, install it with
-`pkg add /path/to/os-geoip-statistics-0.2.0.pkg` (use the actual output filename).
+`pkg add /path/to/os-geoip-statistics-0.2.1.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
 To display existing aggregate data, place a stopped collector's SQLite snapshot
 at the default database path, owned by root, with directory mode 0700 and file
 mode 0600. Do not copy raw firewall logs. Do not overwrite an existing DB.

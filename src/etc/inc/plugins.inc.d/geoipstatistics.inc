@@ -9,7 +9,7 @@ function geoipstatistics_services()
     return [[
         'name' => 'geoipstatistics',
         'description' => gettext('GeoIP Statistics Collector'),
-        'pid' => '/var/run/geoipstatistics.pid',
+        'pidfile' => '/var/run/geoipstatistics.pid',
         'configd' => [
             'start' => ['geoipstatistics start'],
             'stop' => ['geoipstatistics stop'],

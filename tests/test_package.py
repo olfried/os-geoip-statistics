@@ -36,7 +36,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(manifest["name"], NAME)
         self.assertEqual(manifest["version"], VERSION)
         self.assertEqual(manifest["prefix"], "/usr/local")
-        self.assertEqual(set(manifest["scripts"]), {"pre-deinstall", "pre-upgrade"})
+        self.assertEqual(set(manifest["scripts"]), {"pre-deinstall"})
         self.assertEqual(manifest["flatsize"], sum(p.stat().st_size for p in base.rglob("*") if p.is_file()))
         for path in base.rglob("*"):
             expected = 0o755 if path.is_dir() or str(path.relative_to(base)) in EXECUTABLES else 0o644
@@ -46,6 +46,15 @@ class PackageTests(unittest.TestCase):
         (self.source / "src" / FILES[0]).unlink()
         with self.assertRaises(ValueError):
             stage_package(self.source, self.work, "FreeBSD:14:amd64", "freebsd:14:x86:64")
+
+    def test_dashboard_uses_rc_pidfile(self):
+        source = Path(__file__).resolve().parents[1] / "src"
+        hook = (source / "etc/inc/plugins.inc.d/geoipstatistics.inc").read_text()
+        rc = (source / "etc/rc.d/geoipstatistics").read_text()
+        self.assertIn("'pidfile' => '/var/run/geoipstatistics.pid'", hook)
+        self.assertNotIn("'pid' =>", hook)
+        self.assertIn('pidfile="/var/run/geoipstatistics.pid"', rc)
+        self.assertIn('-P ${pidfile}', rc)
 
     def test_symlink_rejected(self):
         path = self.source / "src" / FILES[0]

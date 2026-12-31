@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 NAME = "os-geoip-statistics"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 PREFIX = "/usr/local"
 
 SCRIPTS = "opnsense/scripts/OPNsense/GeoipStatistics/"
@@ -91,9 +91,9 @@ def stage_package(root, work, abi, altabi):
         "categories": ["net"],
         "licenses": ["BSD2CLAUSE"],
         "licenselogic": "single",
-        # Stop only our daemon before package removal/replacement. Keep data
-        # and config, and let the administrator apply settings after upgrade.
-        "scripts": {"pre-deinstall": STOP_SCRIPT, "pre-upgrade": STOP_SCRIPT},
+        # Stop only our daemon before package removal. Stop it explicitly
+        # before upgrades: pkg create does not accept a pre-upgrade hook.
+        "scripts": {"pre-deinstall": STOP_SCRIPT},
     }
     (metadata / "+MANIFEST").write_text(json.dumps(manifest, indent=2) + "\n")
     plist = work / "pkg-plist"
