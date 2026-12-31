@@ -4,6 +4,8 @@ See where your firewall traffic comes from. Native GeoIP reporting for OPNsense 
 
 **Version 0.4.3 (preview)** · Tested on OPNsense 26.7.11p3 (amd64). For test environments only; not yet in the official plugin repository.
 
+![GeoIP world map showing logged blocked packets by country](docs/screenshots/world-map.webp)
+
 ## Features
 
 - Interactive offline world map of allowed and blocked traffic
