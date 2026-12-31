@@ -16,12 +16,26 @@ export default class GeoipStatistics extends BaseWidget {
     }
 
     getGridOptions() {
-        return {minW: 3, sizeToContent: true};
+        // The dashboard grid uses pixel-height cells. A saved empty widget
+        // may otherwise retain a height that clips the recovered table.
+        return {minW: 3, minH: 290, sizeToContent: true};
     }
 
     getMarkup() {
-        this.content = $('<div>').css({padding: '3px 4px', width: '100%'});
-        return this.content;
+        this.contentId = 'geoip-statistics-content-' + this.id;
+        return $('<div>', {id: this.contentId}).css({padding: '3px 4px', width: '100%'}).append(
+            $('<div>', {class: 'text-muted'}).text(this.translations.loading)
+        );
+    }
+
+    async onMarkupRendered() {
+        // The dashboard serializes getMarkup() to HTML and mounts a new DOM
+        // node. Resolve that mounted node rather than keeping a detached one.
+        const element = document.getElementById(this.contentId);
+        if (!element) {
+            throw new Error('GeoIP statistics widget container is missing');
+        }
+        this.content = $(element);
     }
 
     async getWidgetOptions() {

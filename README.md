@@ -2,7 +2,7 @@
 
 Native GeoIP traffic statistics for OPNsense.
 
-**Status: 0.4.0 preview. Reporting, offline world map and pass/block statistics verified on an OPNsense 26.7.11p3 test host. Version 0.4.0 adds a native dashboard widget and a Nagios-compatible collector health check. These additions, retention, reboot and rotation still need target testing.**
+**Status: 0.4.1 preview. Reporting, offline world map and pass/block statistics verified on an OPNsense 26.7.11p3 test host. Version 0.4.0 adds a native dashboard widget and a Nagios-compatible collector health check. Version 0.4.1 binds widget rendering to the mounted dashboard container. These additions, retention, reboot and rotation still need target testing.**
 
 See [0.3.0 upgrade instructions](docs/upgrade-0.3.md) and [previous release notes](docs/upgrade-0.2.md).
 
@@ -147,7 +147,7 @@ anything, and does not change firewall settings. The staging logic is tested
 locally; the actual FreeBSD package build must be validated on the target.
 
 After reviewing the resulting package, on the test firewall only, install it with
-`pkg add /path/to/os-geoip-statistics-0.4.0.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
+`pkg add /path/to/os-geoip-statistics-0.4.1.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
 To display existing aggregate data, place a stopped collector's SQLite snapshot
 at the default database path, owned by root, with directory mode 0700 and file
 mode 0600. Do not copy raw firewall logs. Do not overwrite an existing DB.

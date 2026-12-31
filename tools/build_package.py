@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 NAME = "os-geoip-statistics"
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 PREFIX = "/usr/local"
 
 SCRIPTS = "opnsense/scripts/OPNsense/GeoipStatistics/"

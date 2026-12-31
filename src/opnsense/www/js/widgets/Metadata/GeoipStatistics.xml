@@ -7,6 +7,7 @@
         </endpoints>
         <translations>
             <title>GeoIP Statistics</title>
+            <loading>Loading GeoIP statistics</loading>
             <today>Today</today>
             <allowed>Allowed</allowed>
             <blocked>Blocked</blocked>
