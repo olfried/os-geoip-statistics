@@ -2,7 +2,7 @@
 
 Native GeoIP traffic statistics for OPNsense.
 
-**Status: initial backend implementation; not yet installable.**
+**Status: preview package builder; actual package and UI validation pending.**
 
 ## First release
 
@@ -125,8 +125,34 @@ python3 -B report_api.py --database statistics.sqlite
 The report is a consistent SQLite snapshot for the requested predefined periods.
 Its timestamp is report generation time, not the last successful collection.
 The native UI still needs a compatibility test with OPNsense's PHP/Volt runtime.
-The files are not yet a registered plugin package or service; do not copy them
-into a production firewall manually.
+Do not install this preview on a production firewall.
+
+## Building an offline local test package on OPNsense
+
+Extract a source checkout or archive on a **test** OPNsense firewall, then run:
+
+```sh
+python3 -B tools/build_package.py --output /root/geoip-test
+```
+
+This invokes the target's native `pkg create` with an explicit staging root,
+manifest and packing list. Only plugin sources and LICENSE are included; no
+existing database, logs, configuration files or install hooks are packaged.
+It lints plugin PHP files before creating the package. Building does not install
+anything, and does not change firewall settings. The staging logic is tested
+locally; the actual FreeBSD package build must be validated on the target.
+
+After reviewing the resulting package, on the test firewall only, install it with
+`pkg add /path/to/os-geoip-statistics-0.1.0.pkg` (use the actual output filename).
+To display existing aggregate data, place a stopped collector's SQLite snapshot
+at the default database path, owned by root, with directory mode 0700 and file
+mode 0600. Do not copy raw firewall logs. Do not overwrite an existing DB.
+Refresh the configd action registration using `service configd restart` and
+invalidate only the menu/ACL caches `/tmp/opnsense_menu_cache.xml` and
+`/tmp/opnsense_acl_cache.json`. Check with `configctl geoipstatistics report`.
+The preview does not start a background collector automatically. The registered
+package may be removed with `pkg delete os-geoip-statistics`, followed by the
+same configd and cache refresh. The separately created database remains intact.
 
 ## Roadmap
 
