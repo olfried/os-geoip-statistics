@@ -81,8 +81,21 @@ python3 -B storage.py --database statistics.sqlite report --date today
 python3 -B storage.py --database statistics.sqlite report --date yesterday
 ```
 
-This is a manual prototype, not a running service. Every collect invocation
-currently loads the index once; a long-lived collector is planned. The rule
+Real-device smoke testing on OPNsense 26.7 confirmed that a second collection
+resumes at saved file offsets without re-counting closed daily logs.
+
+For continuous foreground testing, use the same database and rule labels:
+
+```sh
+python3 -B storage.py --database statistics.sqlite collect --rule 00000000-0000-4000-8000-000000000001 --interval 60
+```
+
+The index is retained in memory across cycles. Before each cycle the collector
+checks for alias updates and reloads if necessary. A failed reload skips the
+cycle and retries later; storage errors stop the collector. Ctrl+C or SIGTERM
+requests a safe stop between file batches. Reports can be read in another
+process. The foreground mode has automated tests and a local SIGTERM smoke test.
+This is not yet a registered OPNsense service. The rule
 selection is fixed for a database to prevent misleading backfill gaps when rules
 change. Replaced or truncated files fail safely rather than being silently
 recounted. Rotation assumes separate, retained daily files; old-file rewrites
@@ -96,7 +109,7 @@ complete historical traffic. A subsequent report does not reclassify old counts.
 1. Verify OPNsense 26.7 log format, rule identifiers and existing GeoIP data access.
 2. Implement and test GeoIP lookup (done; smoke-tested on OPNsense).
 3. Implement and test collector with anonymized fixtures (snapshot prototype tested on OPNsense).
-4. Implement persistent storage and retention (incremental SQLite prototype implemented; real-device validation, service and retention pending).
+4. Implement persistent storage and retention (incremental SQLite tested on OPNsense; foreground loop implemented; service integration and retention pending).
 5. Implement native reporting frontend.
 6. Package and test on an isolated OPNsense installation.
 

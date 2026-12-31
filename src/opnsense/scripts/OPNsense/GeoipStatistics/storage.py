@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import sqlite3
 import sys
 import time
@@ -149,6 +150,10 @@ class StatisticsStore:
                         raise StorageError(f"{path.name}: log file replaced; refusing to count it twice")
                     if offset > limit or _anchor(source, offset) != anchor:
                         raise StorageError(f"{path.name}: log truncated or modified at checkpoint")
+                if previous is not None and offset == limit:
+                    # No data to commit. Avoid writing the checkpoint again.
+                    db.commit()
+                    return Batch()
                 source.seek(offset)
                 remaining = limit - offset
                 batch = Batch()
@@ -248,6 +253,56 @@ def print_day_report(path, day, output=sys.stdout):
         print("No matching records collected for this day (coverage not guaranteed).", file=output)
 
 
+def collect_batch(store, lookup, log_dir, should_stop=lambda: False, verbose=True):
+    """Collect all retained daily logs with one already-loaded GeoIP index."""
+    totals = Batch()
+    for path in daily_logs(log_dir):
+        if should_stop():
+            break
+        if verbose:
+            print(f"Collecting {path.name}...", file=sys.stderr, flush=True)
+        batch = store.collect_file(path, lookup)
+        for field in totals.__dataclass_fields__:
+            setattr(totals, field, getattr(totals, field) + getattr(batch, field))
+        if verbose or batch.scanned or batch.incomplete_tail:
+            print(f"  {path.name}: new records: {batch.scanned:,}; blocked: {batch.matched:,}", flush=True)
+    print(f"New records: {totals.scanned:,}; blocked: {totals.matched:,}; "
+          f"ignored: {totals.ignored:,}; malformed: {totals.malformed:,}; "
+          f"incomplete tails (pending): {totals.incomplete_tail}", flush=True)
+    if totals.malformed:
+        print("Warning: malformed records were not counted.", file=sys.stderr, flush=True)
+    return totals
+
+
+def watch(store, lookup, log_dir, interval, should_stop, wait_for_next):
+    """Keep the index alive and rediscover daily logs on every cycle.
+
+    A failed GeoIP reload skips the cycle instead of classifying using stale
+    data. Other storage/log failures propagate, so a failed service cannot
+    silently appear healthy. Previously committed file batches remain valid.
+    """
+    while not should_stop():
+        started = time.monotonic()
+        try:
+            if lookup.reload_if_changed():
+                print("GeoIP index reloaded.", file=sys.stderr, flush=True)
+        except GeoIPDataError as exc:
+            print(f"GeoIP reload failed; collection skipped: {exc}",
+                  file=sys.stderr, flush=True)
+        else:
+            collect_batch(store, lookup, log_dir, should_stop, verbose=False)
+            print(f"Collection cycle: {time.monotonic() - started:.2f} s", flush=True)
+        if not should_stop():
+            wait_for_next(interval)
+
+
+def positive_interval(value):
+    interval = int(value)
+    if interval < 1:
+        raise argparse.ArgumentTypeError("Interval must be at least one second")
+    return interval
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True, type=Path)
@@ -256,9 +311,29 @@ def main(argv=None):
     collect.add_argument("--log-dir", type=Path, default=Path("/var/log/filter"))
     collect.add_argument("--geoip-dir", type=Path, default=DEFAULT_DIRECTORY)
     collect.add_argument("--rule", required=True, action="append")
+    collect.add_argument("--interval", type=positive_interval,
+                         help="Repeat in the foreground every N seconds; default: one-shot")
     report = commands.add_parser("report", help="Report stored daily totals without reading logs")
     report.add_argument("--date", default="today", type=date_argument)
     args = parser.parse_args(argv)
+    stop_requested = False
+
+    def request_stop(_signum, _frame):
+        nonlocal stop_requested
+        stop_requested = True
+
+    def should_stop():
+        return stop_requested
+
+    def wait_for_next(seconds):
+        deadline = time.monotonic() + seconds
+        while not should_stop():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(1, remaining))
+
+    previous_handlers = {}
     try:
         if args.command == "report":
             print_day_report(args.database, args.date)
@@ -266,28 +341,31 @@ def main(argv=None):
         # New files created by this command are private to the invoking user.
         os.umask(0o077)
         rules = _rule_selection(args.rule)
-        paths = daily_logs(args.log_dir)
+        if args.interval is not None:
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                previous_handlers[signum] = signal.signal(signum, request_stop)
         print("Loading GeoIP index...", file=sys.stderr, flush=True)
         started = time.monotonic()
         lookup = GeoIPLookup(args.geoip_dir)
         print(f"GeoIP index ready ({time.monotonic()-started:.1f} s)", file=sys.stderr, flush=True)
-        totals = Batch()
         with StatisticsStore(args.database, rules) as store:
-            for path in paths:
-                print(f"Collecting {path.name}...", file=sys.stderr, flush=True)
-                batch = store.collect_file(path, lookup)
-                for field in totals.__dataclass_fields__:
-                    setattr(totals, field, getattr(totals, field) + getattr(batch, field))
-                print(f"  New records: {batch.scanned:,}; blocked: {batch.matched:,}", flush=True)
-        print(f"New records: {totals.scanned:,}; blocked: {totals.matched:,}; "
-              f"ignored: {totals.ignored:,}; malformed: {totals.malformed:,}; "
-              f"incomplete tails (pending): {totals.incomplete_tail}")
-        if totals.malformed:
-            print("Warning: malformed records were not counted.", file=sys.stderr)
-        return 1 if totals.malformed else 0
+            if args.interval is None:
+                totals = collect_batch(store, lookup, args.log_dir)
+                return 1 if totals.malformed else 0
+            print(f"Foreground collection every {args.interval} s; Ctrl+C to stop.",
+                  file=sys.stderr, flush=True)
+            watch(store, lookup, args.log_dir, args.interval, should_stop, wait_for_next)
+            print("Collector stopped.", flush=True)
+            return 0
+    except KeyboardInterrupt:
+        print("Collector interrupted.", file=sys.stderr, flush=True)
+        return 130
     except (OSError, GeoIPDataError, ValueError, sqlite3.Error, StorageError) as exc:
-        print(f"GeoIP statistics failed: {exc}", file=sys.stderr)
+        print(f"GeoIP statistics failed: {exc}", file=sys.stderr, flush=True)
         return 2
+    finally:
+        for signum, handler in previous_handlers.items():
+            signal.signal(signum, handler)
 
 
 if __name__ == "__main__":
