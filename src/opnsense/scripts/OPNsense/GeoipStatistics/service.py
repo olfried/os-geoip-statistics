@@ -119,7 +119,7 @@ def suggest_geoip_pair(pf_text, config_root):
 
     Recognize the actual GeoIP alias type, matching interface, address family,
     protocol, destination and optional destination port, and quick rule order.
-    Unrecognized PF syntax or multiple plausible pairs require manual selection.
+    Unrecognized PF syntax or multiple plausible pairs do not yield a suggestion.
     This is a reporting suggestion only, not a firewall policy analysis.
     """
     aliases = config_root.findall("./OPNsense/Firewall/Alias/aliases/alias")

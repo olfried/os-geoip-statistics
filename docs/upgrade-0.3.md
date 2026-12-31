@@ -15,11 +15,13 @@ Only install on a dedicated test OPNsense host until the on-target checks are co
 4. The collector migrates version-1/2 SQLite data transactionally to version 3.
    Existing daily block counters and offsets are preserved; historic hourly
    breakdowns cannot be reconstructed and are explicitly marked incomplete.
-5. In **Reporting > GeoIP Statistics > Settings**, verify the existing block
-   selection and enable the desired logged inbound pass rules. Do not enable
-   additional firewall logging or change any firewall rules just for the upgrade
-   without evaluating log volume. Save and apply. Newly selected pass rules
-   backfill the retained logs; counts and checkpoints are separate by action.
+5. In **Reporting > GeoIP Statistics > Settings**, verify the displayed allow
+   and block rule pair. Since 0.3.4 there is no manual rule selection: an existing
+   loaded pair is retained, or a unique matching GeoIP pair is detected.
+   With no resolvable pair, enabling is refused. Save and apply to use both rules.
+   Do not enable additional firewall logging or change any firewall rules just
+   for the upgrade without evaluating log volume. Newly collected rules backfill
+   retained logs; counts and checkpoints are separate by action.
 6. Verify report counts, map (local asset, no external traffic), time series
    and automatic refresh. Verify collector status on dashboard and after reboot.
 
