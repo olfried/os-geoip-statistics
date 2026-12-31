@@ -94,7 +94,8 @@ The index is retained in memory across cycles. Before each cycle the collector
 checks for alias updates and reloads if necessary. A failed reload skips the
 cycle and retries later; storage errors stop the collector. Ctrl+C or SIGTERM
 requests a safe stop between file batches. Reports can be read in another
-process. The foreground mode has automated tests and a local SIGTERM smoke test.
+process. The foreground mode has automated tests, a local SIGTERM smoke test, and has
+been exercised on OPNsense 26.7.
 This is not yet a registered OPNsense service. The rule
 selection is fixed for a database to prevent misleading backfill gaps when rules
 change. Replaced or truncated files fail safely rather than being silently
@@ -104,13 +105,36 @@ rotation and retention policy still require further handling. Reports reflect
 collected records and the GeoIP database at collection time, not necessarily
 complete historical traffic. A subsequent report does not reclassify old counts.
 
+## Native reporting UI prototype
+
+The module provides a native MVC page intended for **Reporting → GeoIP Statistics**,
+with today, yesterday and rolling seven calendar days, an aggregated country
+table, and explicit unknown-country and log-coverage information. It uses
+OPNsense's documented [controllers and views](https://docs.opnsense.org/development/frontend/controller.html),
+[ACL](https://docs.opnsense.org/development/components/acl.html), and
+[configd](https://docs.opnsense.org/development/backend/configd.html) mechanisms.
+The read-only API invokes one fixed command and exposes country totals, not raw
+addresses. The default database path is `/var/db/geoip-statistics/statistics.sqlite`.
+
+To test the JSON reporting backend against an existing prototype database:
+
+```sh
+python3 -B report_api.py --database statistics.sqlite
+```
+
+The report is a consistent SQLite snapshot for the requested predefined periods.
+Its timestamp is report generation time, not the last successful collection.
+The native UI still needs a compatibility test with OPNsense's PHP/Volt runtime.
+The files are not yet a registered plugin package or service; do not copy them
+into a production firewall manually.
+
 ## Roadmap
 
 1. Verify OPNsense 26.7 log format, rule identifiers and existing GeoIP data access.
 2. Implement and test GeoIP lookup (done; smoke-tested on OPNsense).
 3. Implement and test collector with anonymized fixtures (snapshot prototype tested on OPNsense).
 4. Implement persistent storage and retention (incremental SQLite tested on OPNsense; foreground loop implemented; service integration and retention pending).
-5. Implement native reporting frontend.
+5. Implement native reporting frontend (prototype implemented; OPNsense UI verification pending).
 6. Package and test on an isolated OPNsense installation.
 
 Follow the [OPNsense plugin conventions](https://github.com/opnsense/plugins). See LICENSE for licensing terms.

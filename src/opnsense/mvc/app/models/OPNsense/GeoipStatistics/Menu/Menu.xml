@@ -1,0 +1,5 @@
+<menu>
+    <Reporting>
+        <GeoipStatistics VisibleName="GeoIP Statistics" order="90" cssClass="fa fa-globe fa-fw" url="/ui/geoipstatistics"/>
+    </Reporting>
+</menu>
