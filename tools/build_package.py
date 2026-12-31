@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 NAME = "os-geoip-statistics"
-VERSION = "0.3.6"
+VERSION = "0.4.0"
 PREFIX = "/usr/local"
 
 SCRIPTS = "opnsense/scripts/OPNsense/GeoipStatistics/"
@@ -26,6 +26,7 @@ FILES = (
     SCRIPTS + "storage.py",
     SCRIPTS + "report_api.py",
     SCRIPTS + "service.py",
+    SCRIPTS + "check_geoipstatistics.py",
     MVC + "controllers/OPNsense/GeoipStatistics/IndexController.php",
     MVC + "controllers/OPNsense/GeoipStatistics/Api/ReportController.php",
     MVC + "controllers/OPNsense/GeoipStatistics/SettingsController.php",
@@ -40,6 +41,8 @@ FILES = (
     "opnsense/service/conf/actions.d/actions_geoipstatistics.conf",
     "etc/inc/plugins.inc.d/geoipstatistics.inc",
     "opnsense/www/js/geoipstatistics/world.json",
+    "opnsense/www/js/widgets/GeoipStatistics.js",
+    "opnsense/www/js/widgets/Metadata/GeoipStatistics.xml",
     "etc/rc.d/geoipstatistics",
     "etc/rc.syshook.d/start/50-geoipstatistics",
     "etc/rc.syshook.d/stop/50-geoipstatistics",
@@ -82,7 +85,7 @@ def stage_package(root, work, abi, altabi):
         "version": VERSION,
         "origin": "net/geoip-statistics",
         "comment": "GeoIP traffic statistics for OPNsense (preview)",
-        "desc": "GeoIP logged pass/block reporting, offline world map, time series, retention and incremental collector for OPNsense.",
+        "desc": "GeoIP logged pass/block reporting, offline map, dashboard widget, time series, retention and collector health for OPNsense.",
         "maintainer": "local@localhost",
         "www": "https://github.com/olfried/os-geoip-statistics",
         "prefix": PREFIX,

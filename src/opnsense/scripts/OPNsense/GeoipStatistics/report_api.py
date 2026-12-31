@@ -12,7 +12,7 @@ from storage import _SCHEMA_VERSION
 DEFAULT_DATABASE = Path("/var/db/geoip-statistics/statistics.sqlite")
 
 
-def build_report(path, today=None, *, now=None):
+def build_report(path, today=None, *, now=None, only_today=False):
     """Return all bounded reporting periods from one consistent DB snapshot."""
     now = now or datetime.now().astimezone()
     today = today or now.date()
@@ -61,6 +61,8 @@ def build_report(path, today=None, *, now=None):
                 ("last30", today - timedelta(days=29), today),
                 ("year", date(today.year, 1, 1), today),
             ):
+                if only_today and key != "today":
+                    continue
                 bindings = (start.isoformat(), end.isoformat(), *params)
                 rows = conn.execute(f"""
                     SELECT country, {action} AS action, SUM(packets) AS packets
@@ -139,12 +141,13 @@ def build_report(path, today=None, *, now=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
+    parser.add_argument("--today", action="store_true", help="Return only today's report for the dashboard")
     args = parser.parse_args(argv)
     if not args.database.is_file():
         payload = {"status": "unavailable"}
     else:
         try:
-            payload = build_report(args.database)
+            payload = build_report(args.database, only_today=args.today)
         except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
             # Do not expose paths, SQL or other implementation details to UI.
             payload = {"status": "error"}

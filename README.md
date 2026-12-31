@@ -2,7 +2,7 @@
 
 Native GeoIP traffic statistics for OPNsense.
 
-**Status: 0.3.6 preview. Reporting, offline world map and pass/block statistics verified on an OPNsense 26.7.11p3 test host. Version 0.3.4 removes manual rule selection; the existing loaded pair is retained, or a unique GeoIP rule pair is detected automatically. Version 0.3.5 separates the live hour/day from completed trend points. Version 0.3.6 corrects the map metric selector sizing. Retention and reboot still need target testing.**
+**Status: 0.4.0 preview. Reporting, offline world map and pass/block statistics verified on an OPNsense 26.7.11p3 test host. Version 0.4.0 adds a native dashboard widget and a Nagios-compatible collector health check. These additions, retention, reboot and rotation still need target testing.**
 
 See [0.3.0 upgrade instructions](docs/upgrade-0.3.md) and [previous release notes](docs/upgrade-0.2.md).
 
@@ -13,6 +13,8 @@ See [0.3.0 upgrade instructions](docs/upgrade-0.3.md) and [previous release note
 - Aggregate logged passed and blocked packets by source country, daily and hourly time period. Show an offline interactive country map, timeline and block share.
 - Persist statistics across restarts using SQLite, with optional retention (unlimited by default).
 - Native OPNsense MVC/API frontend and configd integration.
+- Dashboard widget with today's totals and five source countries (rank by blocked, allowed or total logged packets).
+- Nagios-compatible collector health checks for process, logged rule pair, database coverage and collection freshness.
 
 ## Architecture
 
@@ -145,7 +147,7 @@ anything, and does not change firewall settings. The staging logic is tested
 locally; the actual FreeBSD package build must be validated on the target.
 
 After reviewing the resulting package, on the test firewall only, install it with
-`pkg add /path/to/os-geoip-statistics-0.3.6.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
+`pkg add /path/to/os-geoip-statistics-0.4.0.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
 To display existing aggregate data, place a stopped collector's SQLite snapshot
 at the default database path, owned by root, with directory mode 0700 and file
 mode 0600. Do not copy raw firewall logs. Do not overwrite an existing DB.
@@ -156,12 +158,50 @@ The collector is disabled until explicitly enabled in Reporting > GeoIP Statisti
 package may be removed with `pkg delete os-geoip-statistics`, followed by the
 same configd and cache refresh. The separately created database remains intact.
 
+## Dashboard and monitoring
+
+After installing 0.4.0, reload Lobby > Dashboard. Enter edit mode, add
+**GeoIP Statistics**, then save the dashboard layout. It refreshes every 30
+seconds, requests only today's report and uses the existing reporting ACL.
+It defaults to ranking the five countries with the most blocked packets;
+the widget's own settings allow ranking by allowed or total instead.
+Counts refer only to logged packets. Missing log coverage is not shown as
+zero traffic.
+
+To check collector health locally on OPNsense:
+
+```sh
+configctl geoipstatistics health
+/usr/local/bin/python3 -B /usr/local/opnsense/scripts/OPNsense/GeoipStatistics/check_geoipstatistics.py
+```
+
+The check returns Nagios exit codes (0 OK, 1 WARNING, 2 CRITICAL, 3 UNKNOWN).
+It checks the configured service and loaded logged rule pair, database rule
+selection, retention, today's log coverage, and time since last successful
+collection. Warning is at max(90 seconds, 3 collection intervals), critical
+at max(180 seconds, 6 intervals). A disabled collector or missing daily log
+coverage is a warning; missing process, database, rule pair or successful
+collection is critical. A check failure is unknown. The output supplies
+`collection_age` performance data when available.
+
+For NRPE, first test the Python command under the actual NRPE account.
+If it can access the local configd socket, configure a fixed command:
+
+```ini
+command[check_geoipstatistics]=/usr/local/bin/python3 -B /usr/local/opnsense/scripts/OPNsense/GeoipStatistics/check_geoipstatistics.py
+```
+
+No NRPE settings, permissions, firewall rules or sudoers are modified by
+this plugin. Do not grant the monitoring account broad root access or direct
+read access to the firewall configuration or database to bypass a failed
+test. Check the target's existing NRPE/configd integration first.
+
 ## Map data
 
 The offline map is derived from [Natural Earth 1:110m admin-0 countries](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_admin_0_countries.geojson), source blob `1e6ab74c7042f97013be69ceec798be8e1aff27d`. [Natural Earth data are public domain](https://www.naturalearthdata.com/about/terms-of-use/). The compact paths use an equirectangular projection and ISO_A2_EH identifiers; some small territories do not have a drawable polygon and stay in the table. No network map service is called. To regenerate from a downloaded source file, use `python3 tools/generate_world_map.py SOURCE_JSON src/opnsense/www/js/geoipstatistics/world.json`.
 
 ## Roadmap
 
-Complete on-device validation of 0.3.0, including native UI and map delivery, reboot and rotation checks, resource use when selecting pass rules, and eventual publication as an official plugin. The preview does not modify firewall rules or delete source logs.
+Complete on-device validation of 0.4.0, including the dashboard widget and NRPE invocation, reboot and rotation checks, resource use, and eventual publication as an official plugin. The preview does not modify firewall rules or delete source logs.
 
 Follow the [OPNsense plugin conventions](https://github.com/opnsense/plugins). See LICENSE for licensing terms.

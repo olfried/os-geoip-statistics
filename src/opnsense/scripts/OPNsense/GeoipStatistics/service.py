@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime
 import fcntl
 import json
 import os
@@ -15,7 +16,7 @@ import time
 import xml.etree.ElementTree as ET
 
 import storage
-from report_api import DEFAULT_DATABASE
+from report_api import DEFAULT_DATABASE, build_report
 
 CONFIG = Path("/conf/config.xml")
 RC = "/usr/local/etc/rc.d/geoipstatistics"
@@ -176,6 +177,59 @@ def state():
             "pass_rules": list(settings.pass_rules), "retention": settings.retention}
 
 
+def health(now=None):
+    """Report collector health through configd without disclosing raw logs."""
+    now = now or datetime.now().astimezone()
+    settings = read_settings()
+    warning = max(90, 3 * settings.interval)
+    critical = max(180, 6 * settings.interval)
+
+    def result(level, message, age=None):
+        return {"status": "ok", "level": level, "message": message,
+                "age_seconds": age, "warning_seconds": warning, "critical_seconds": critical}
+
+    if not settings.enabled:
+        return result(1, "Collector disabled")
+    if not running():
+        return result(2, "Collector not running")
+    if len(settings.rules) != 1 or len(settings.pass_rules) != 1 or settings.rules == settings.pass_rules:
+        return result(2, "Expected one configured allow rule and one block rule")
+
+    # A running collector with stale or removed logged rules is not healthy.
+    pf = subprocess.run(["/sbin/pfctl", "-sr"], capture_output=True, text=True, check=True, timeout=10)
+    loaded = {(rule["id"], rule["action"]) for rule in discover_rules(pf.stdout)}
+    if (settings.rules[0], "block") not in loaded or (settings.pass_rules[0], "pass") not in loaded:
+        return result(2, "Configured logged firewall rule pair is not loaded")
+
+    if not DEFAULT_DATABASE.is_file():
+        return result(2, "Statistics database not available")
+    report = build_report(DEFAULT_DATABASE, now=now, only_today=True)
+    if sorted(report["rules"]) != list(settings.rules) or sorted(report["pass_rules"]) != list(settings.pass_rules):
+        return result(2, "Collector database rule selection differs from configuration")
+    if report["retention_days"] != settings.retention:
+        return result(2, "Collector retention differs from configuration")
+    raw = report.get("last_success_at")
+    if not raw:
+        return result(2, "No successful collection cycle")
+    try:
+        last = datetime.fromisoformat(raw)
+        if last.utcoffset() is None:
+            raise ValueError("Missing timezone")
+        age = int((now - last).total_seconds())
+    except (ValueError, TypeError):
+        return result(3, "Invalid last collection timestamp")
+    if age < -60:
+        return result(3, "Last collection timestamp is in the future")
+    age = max(0, age)
+    if age >= critical:
+        return result(2, f"Last successful collection {age}s ago", age)
+    if age >= warning:
+        return result(1, f"Last successful collection {age}s ago", age)
+    if not report["periods"]["today"]["checkpoint_days"]:
+        return result(1, "Today's filter log has not been collected yet", age)
+    return result(0, f"Collector running, last successful collection {age}s ago", age)
+
+
 def apply():
     # Serialize overlapping UI requests. The config has already been saved by
     # the standard OPNsense model controller; no firewall rules are changed.
@@ -211,7 +265,7 @@ def run():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("enabled", "run", "rules", "status", "apply"))
+    parser.add_argument("action", choices=("enabled", "run", "rules", "status", "health", "apply"))
     action = parser.parse_args(argv).action
     try:
         if action == "enabled":
@@ -227,9 +281,11 @@ def main(argv=None):
                        "database_rules": database_rules(), "database_pass_rules": database_rules(key="pass_rules")}
         elif action == "status":
             payload = state()
+        elif action == "health":
+            payload = health()
         else:
             payload = apply()
-    except (OSError, RuntimeError, ValueError, sqlite3.Error, ET.ParseError,
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, sqlite3.Error, ET.ParseError,
             subprocess.SubprocessError) as exc:
         # Keep detailed error output in the service logs, not the Web UI.
         print(f"GeoIP statistics service: {exc}", file=sys.stderr, flush=True)

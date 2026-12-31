@@ -80,6 +80,14 @@ class ReportingTests(unittest.TestCase):
         self.assertFalse(tomorrow["periods"]["last7"]["series"][-2]["in_progress"])
         self.assertTrue(tomorrow["periods"]["last7"]["series"][-1]["in_progress"])
 
+    def test_today_only_dashboard_report_matches_full_report(self):
+        now = datetime.fromisoformat("2026-01-16T00:30:00+01:00")
+        full = build_report(self.db, now=now)
+        widget = build_report(self.db, now=now, only_today=True)
+        self.assertEqual(list(widget["periods"]), ["today"])
+        self.assertEqual(widget["periods"]["today"], full["periods"]["today"])
+        self.assertEqual(widget["last_success_at"], full["last_success_at"])
+
     def test_unavailable_database(self):
         missing = self.root / "absent.sqlite"
         out = io.StringIO()

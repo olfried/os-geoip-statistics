@@ -1,12 +1,13 @@
 <acl>
     <page-reporting-geoipstatistics>
         <name>WebCfg - Reporting: GeoIP Statistics</name>
-        <description>View aggregated GeoIP block statistics</description>
+        <description>View aggregated GeoIP traffic statistics</description>
         <patterns>
             <pattern>ui/geoipstatistics</pattern>
             <pattern>ui/geoipstatistics/index</pattern>
             <pattern>ui/geoipstatistics/index/index</pattern>
             <pattern>api/geoipstatistics/report/summary</pattern>
+            <pattern>api/geoipstatistics/report/widget</pattern>
         </patterns>
     </page-reporting-geoipstatistics>
     <page-reporting-geoipstatistics-settings>
