@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 NAME = "os-geoip-statistics"
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 PREFIX = "/usr/local"
 
 SCRIPTS = "opnsense/scripts/OPNsense/GeoipStatistics/"
@@ -39,6 +39,7 @@ FILES = (
     MVC + "views/OPNsense/GeoipStatistics/settings.volt",
     "opnsense/service/conf/actions.d/actions_geoipstatistics.conf",
     "etc/inc/plugins.inc.d/geoipstatistics.inc",
+    "opnsense/www/js/geoipstatistics/world.json",
     "etc/rc.d/geoipstatistics",
     "etc/rc.syshook.d/start/50-geoipstatistics",
     "etc/rc.syshook.d/stop/50-geoipstatistics",
@@ -80,8 +81,8 @@ def stage_package(root, work, abi, altabi):
         "name": NAME,
         "version": VERSION,
         "origin": "net/geoip-statistics",
-        "comment": "GeoIP block statistics for OPNsense (preview)",
-        "desc": "GeoIP block statistics reporting, configurable incremental collector and native boot hooks for OPNsense.",
+        "comment": "GeoIP traffic statistics for OPNsense (preview)",
+        "desc": "GeoIP logged pass/block reporting, offline world map, time series, retention and incremental collector for OPNsense.",
         "maintainer": "local@localhost",
         "www": "https://github.com/olfried/os-geoip-statistics",
         "prefix": PREFIX,

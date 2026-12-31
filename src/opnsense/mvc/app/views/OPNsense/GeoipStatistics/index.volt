@@ -12,6 +12,7 @@
             <button type="button" class="btn btn-default" id="geoip-refresh">
                 <i class="fa fa-refresh"></i> {{ lang._('Refresh') }}
             </button>
+            <label class="checkbox-inline" style="margin-right: 12px;"><input type="checkbox" id="geoip-auto" checked> {{ lang._('Auto-refresh (30 s)') }}</label>
             <a class="btn btn-default" href="/ui/geoipstatistics/settings">
                 <i class="fa fa-cog"></i> {{ lang._('Settings') }}
             </a>
@@ -22,53 +23,96 @@
             <div class="alert alert-warning hidden" id="geoip-unavailable">{{ lang._('No statistics database is available. Start the collector first.') }}</div>
             <div class="alert alert-danger hidden" id="geoip-error">{{ lang._('Unable to read GeoIP statistics.') }}</div>
             <div class="alert alert-warning hidden" id="geoip-incomplete">{{ lang._('Not all days in the selected period have a collected log file.') }}</div>
+            <div class="alert alert-info hidden" id="geoip-no-pass">{{ lang._('No logged allow rules selected. Allowed traffic and block rates are unavailable.') }}</div>
+            <div class="alert alert-info hidden" id="geoip-no-block">{{ lang._('No logged block rules selected. Blocked traffic and block rates are unavailable.') }}</div>
             <div class="alert alert-warning hidden" id="geoip-stale">{{ lang._('No recent collection cycle. Check the collector settings and service.') }}</div>
             <div class="alert alert-warning hidden" id="geoip-malformed">{{ lang._('Some collected log records could not be parsed.') }}</div>
         </div>
 
         <div id="geoip-result" class="hidden">
             <div class="row">
-                <div class="col-sm-4">
-                    <div class="well well-sm">
-                        <span class="text-muted">{{ lang._('Logged blocked packets') }}</span>
-                        <h3 id="geoip-total" style="margin: 6px 0;">0</h3>
-                    </div>
-                </div>
-                <div class="col-sm-4">
-                    <div class="well well-sm">
-                        <span class="text-muted">{{ lang._('Unknown country') }}</span>
-                        <h3 id="geoip-unknown" style="margin: 6px 0;">0</h3>
-                    </div>
-                </div>
-                <div class="col-sm-4">
-                    <div class="well well-sm">
-                        <span class="text-muted">{{ lang._('Days with collected logs') }}</span>
-                        <h3 id="geoip-days" style="margin: 6px 0;">0</h3>
-                    </div>
-                </div>
+                <div class="col-sm-3"><div class="well well-sm">
+                    <span class="text-muted">{{ lang._('Logged allowed packets') }}</span>
+                    <h3 id="geoip-allowed" class="text-success" style="margin: 6px 0;">–</h3>
+                </div></div>
+                <div class="col-sm-3"><div class="well well-sm">
+                    <span class="text-muted">{{ lang._('Logged blocked packets') }}</span>
+                    <h3 id="geoip-total" class="text-danger" style="margin: 6px 0;">–</h3>
+                </div></div>
+                <div class="col-sm-3"><div class="well well-sm">
+                    <span class="text-muted">{{ lang._('Block rate (logged packets)') }}</span>
+                    <h3 id="geoip-rate" style="margin: 6px 0;">–</h3>
+                </div></div>
+                <div class="col-sm-3"><div class="well well-sm">
+                    <span class="text-muted">{{ lang._('Days with collected logs') }}</span>
+                    <h3 id="geoip-days" style="margin: 6px 0;">–</h3>
+                </div></div>
             </div>
             <p class="text-muted">
                 <span id="geoip-range"></span> · {{ lang._('Report generated') }}:
                 <span id="geoip-generated"></span>
                 · {{ lang._('Last collection') }}: <span id="geoip-collected">–</span>
             </p>
+            <div class="panel panel-default">
+                <div class="panel-heading form-inline">
+                    <strong>{{ lang._('World map') }}</strong>
+                    <select id="geoip-map-metric" class="form-control input-sm pull-right" style="margin-top: -3px;">
+                        <option value="blocked">{{ lang._('Blocked packets') }}</option>
+                        <option value="allowed">{{ lang._('Allowed packets') }}</option>
+                    </select>
+                </div>
+                <div class="panel-body">
+                    <svg id="geoip-map" viewBox="0 0 1000 500" width="100%" role="group" aria-label="{{ lang._('Country traffic map') }}" style="max-height: 430px;"></svg>
+                    <div class="row">
+                        <div class="col-sm-6">
+                            <span id="geoip-map-legend" style="display:inline-block;width:110px;height:12px;border:1px solid #999;vertical-align:middle;"></span>
+                            <span id="geoip-map-scale" class="text-muted"></span>
+                        </div>
+                        <div class="col-sm-6 text-right" id="geoip-map-selection" role="status" aria-live="polite"></div>
+                    </div>
+                    <p class="help-block" id="geoip-map-note"></p>
+                    <p class="help-block">{{ lang._('Natural Earth, public domain. Small territories may only appear in the table.') }}</p>
+                </div>
+            </div>
+            <div class="panel panel-default">
+                <div class="panel-heading"><strong>{{ lang._('Traffic over time') }}</strong></div>
+                <div class="panel-body">
+                    <p class="text-muted"><span class="text-success">●</span> {{ lang._('Allowed packets') }} &nbsp; <span class="text-danger">●</span> {{ lang._('Blocked packets') }}</p>
+                    <svg id="geoip-trend" viewBox="0 0 900 250" width="100%" role="group" aria-label="{{ lang._('Traffic timeline') }}" style="max-height: 280px;"></svg>
+                    <p class="help-block hidden" id="geoip-hourly-partial">{{ lang._('Earlier daily totals have no hourly breakdown. Hourly values show only newly collected records.') }}</p>
+                </div>
+            </div>
             <table class="table table-striped table-condensed" id="geoip-table">
                 <thead>
                     <tr>
                         <th>{{ lang._('Country') }}</th>
+                        <th class="text-right">{{ lang._('Allowed packets') }}</th>
                         <th class="text-right">{{ lang._('Blocked packets') }}</th>
-                        <th style="width: 35%;">{{ lang._('Share') }}</th>
+                        <th class="text-right">{{ lang._('Total') }}</th>
+                        <th class="text-right">{{ lang._('Block rate') }}</th>
                     </tr>
                 </thead>
                 <tbody></tbody>
             </table>
+            <p class="text-muted">{{ lang._('Unknown country') }}: <span id="geoip-unknown">–</span> · <span id="geoip-retention-note"></span></p>
             <p id="geoip-empty" class="text-muted hidden">{{ lang._('No matching records collected for this period.') }}</p>
             <p class="text-muted">
                 {{ lang._('Statistics include logged packets only. Collected log files do not guarantee complete traffic coverage.') }}
             </p>
         </div>
     </div>
-    <span id="geoip-unknown-label" class="hidden">{{ lang._('Unknown') }}</span>
+    <div id="geoip-report-labels" class="hidden">
+        <span data-label="unknown">{{ lang._('Unknown') }}</span>
+        <span data-label="allowed">{{ lang._('Allowed packets') }}</span>
+        <span data-label="blocked">{{ lang._('Blocked packets') }}</span>
+        <span data-label="map-unavailable">{{ lang._('World map unavailable.') }}</span>
+        <span data-label="map-unmapped">{{ lang._('Packets without a drawable country') }}</span>
+        <span data-label="map-prompt">{{ lang._('Select a country for details') }}</span>
+        <span data-label="retention">{{ lang._('Statistics retention') }}</span>
+        <span data-label="unlimited">{{ lang._('Indefinite') }}</span>
+        <span data-label="days">{{ lang._('days') }}</span>
+        <span data-label="retention-floor">{{ lang._('Data not retained before') }}</span>
+    </div>
 </div>
 
 <script>
@@ -85,10 +129,126 @@ $(function () {
     }
     let report = null;
     let active = false;
+    let mapData = null;
+    let mapFailed = false;
+    let currentPeriod = null;
+    let mapCountry = null;
+    const label = (name) => $("#geoip-report-labels [data-label='" + name + "']").text();
+    const svgNS = "http://www.w3.org/2000/svg";
+    function svg(tag, attrs, value) {
+        const node = document.createElementNS(svgNS, tag);
+        Object.keys(attrs || {}).forEach(key => node.setAttribute(key, attrs[key]));
+        if (value !== undefined) node.textContent = value;
+        return node;
+    }
+    const available = (action) => report && Array.isArray(action === "blocked" ? report.rules : report.pass_rules) &&
+        (action === "blocked" ? report.rules : report.pass_rules).length > 0;
+    const valueFor = (action, n) => available(action) ? numbers.format(n) : "–";
+    const rate = (row) => available("blocked") && available("allowed") && row.blocked + row.allowed > 0 ?
+        percentages.format(row.blocked / (row.blocked + row.allowed)) : "–";
+    function chooseCountry(code) {
+        mapCountry = code;
+        renderMapSelection();
+        $("#geoip-table tbody tr").removeClass("active").filter(function () { return $(this).data("country") === code; }).addClass("active");
+        $("#geoip-map path").each(function () {
+            this.setAttribute("stroke-width", this.getAttribute("data-country") === code ? "2" : ".45");
+            this.setAttribute("stroke", this.getAttribute("data-country") === code ? "#222" : "#aaa");
+        });
+    }
+    function renderMapSelection() {
+        const item = currentPeriod && currentPeriod.countries.find(row => row.country === mapCountry);
+        $("#geoip-map-selection").text(mapCountry ?
+            countryName(mapCountry) + " · " + label("allowed") + ": " + valueFor("allowed", item ? item.allowed : 0) +
+            " · " + label("blocked") + ": " + valueFor("blocked", item ? item.blocked : 0) : label("map-prompt"));
+    }
+    function renderMap() {
+        if (!currentPeriod) return;
+        const map = document.getElementById("geoip-map");
+        map.replaceChildren();
+        if (!mapData) {
+            $("#geoip-map-note").text(mapFailed ? label("map-unavailable") : "");
+            return;
+        }
+        const metric = $("#geoip-map-metric").val();
+        const byCode = new Map(currentPeriod.countries.map(row => [row.country, row]));
+        const drawable = new Set(mapData.filter(shape => shape.code).map(shape => shape.code));
+        const max = Math.max(0, ...currentPeriod.countries.filter(row => drawable.has(row.country)).map(row => row[metric]));
+        const base = metric === "blocked" ? [180, 34, 43] : [30, 124, 66];
+        const shade = (n) => {
+            if (!available(metric) || !n || !max) return "#dedede";
+            const fraction = .18 + .82 * Math.log1p(n) / Math.log1p(max);
+            return "rgb(" + base.map(c => Math.round(246 + (c - 246) * fraction)).join(",") + ")";
+        };
+        $("#geoip-map-legend").css("background", "linear-gradient(to right,#dedede," + shade(1) + "," + shade(max) + ")");
+        $("#geoip-map-scale").text(available(metric) ? "0 – " + numbers.format(max) : "–");
+        for (const shape of mapData) {
+            const item = byCode.get(shape.code);
+            const node = svg("path", {d: shape.path, fill: shade(item ? item[metric] : 0),
+                stroke: "#aaa", "stroke-width": ".45", "fill-rule": "evenodd", "data-country": shape.code || ""});
+            if (shape.code) {
+                const description = countryName(shape.code) + " · " + label(metric) + ": " + valueFor(metric, item ? item[metric] : 0);
+                node.append(svg("title", {}, description));
+                node.setAttribute("tabindex", "0");
+                node.setAttribute("role", "button");
+                node.setAttribute("aria-label", description);
+                node.style.cursor = "pointer";
+                node.addEventListener("click", () => chooseCountry(shape.code));
+                node.addEventListener("keydown", event => {
+                    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); chooseCountry(shape.code); }
+                });
+            }
+            map.append(node);
+        }
+        const unmapped = currentPeriod.countries.filter(row => !drawable.has(row.country)).reduce((n, row) => n + row[metric], 0);
+        $("#geoip-map-note").text(label("map-unmapped") + ": " + valueFor(metric, unmapped));
+        chooseCountry(mapCountry);
+    }
+    function renderTrend(period) {
+        const graph = document.getElementById("geoip-trend");
+        graph.replaceChildren();
+        const data = period.series || [];
+        if (!data.length) return;
+        const left = 60, right = 878, top = 14, bottom = 216;
+        const highest = Math.max(1, ...data.map(row => Math.max(row.blocked || 0, row.allowed || 0)));
+        const stepBase = Math.pow(10, Math.floor(Math.log10(highest / 4)));
+        const step = Math.max(1, Math.ceil(highest / (4 * stepBase)) * stepBase);
+        const ymax = step * 4;
+        const xpos = i => left + (right-left) * i / Math.max(1, data.length - 1);
+        const ypos = n => bottom - (bottom-top) * n / ymax;
+        for (let n = 0; n <= 4; n++) {
+            const y = ypos(n * step);
+            graph.append(svg("line", {x1:left,x2:right,y1:y,y2:y,stroke:"#999","stroke-opacity":".3"}));
+            graph.append(svg("text", {x:left-7,y:y+4,"text-anchor":"end","font-size":"11",fill:"currentColor"}, numbers.format(n * step)));
+        }
+        const spacing = Math.max(1, Math.ceil(data.length / 8));
+        data.forEach((row,i) => {
+            if (i % spacing === 0 || i === data.length-1) {
+                graph.append(svg("text", {x:xpos(i),y:bottom+17,"text-anchor":"middle","font-size":"10",fill:"currentColor"}, row.label.length > 5 ? row.label.slice(5) : row.label));
+            }
+        });
+        for (const [action,color] of [["allowed","#248447"],["blocked","#c3373c"]]) {
+            if (!available(action)) continue;
+            let path = "", last = false;
+            data.forEach((row,i) => {
+                if (row[action] === null || row[action] === undefined) { last=false; return; }
+                path += (last ? "L" : "M") + xpos(i) + "," + ypos(row[action]);
+                last = true;
+            });
+            graph.append(svg("path",{d:path,fill:"none",stroke:color,"stroke-width":"2.2","stroke-linejoin":"round"}));
+            data.forEach((row,i) => {
+                if (row[action] === null || row[action] === undefined) return;
+                const point = svg("circle",{cx:xpos(i),cy:ypos(row[action]),r:data.length>60?2:3,fill:color});
+                point.append(svg("title",{},row.label + " · " + label(action) + ": " + numbers.format(row[action])));
+                graph.append(point);
+            });
+        }
+        show("#geoip-hourly-partial", Boolean(period.hourly_partial));
+    }
+
 
     function countryName(code) {
         if (code === "ZZ") {
-            return $("#geoip-unknown-label").text();
+            return label("unknown");
         }
         if (displayNames) {
             try {
@@ -114,7 +274,14 @@ $(function () {
             show("#geoip-error", true);
             return;
         }
-        $("#geoip-total").text(numbers.format(period.total));
+        currentPeriod = period;
+        $("#geoip-total").text(valueFor("blocked", period.blocked));
+        $("#geoip-allowed").text(valueFor("allowed", period.allowed));
+        $("#geoip-rate").text(rate(period));
+        show("#geoip-no-pass", !available("allowed"));
+        show("#geoip-no-block", !available("blocked"));
+        $("#geoip-retention-note").text(label("retention") + ": " + (report.retention_days ? report.retention_days + " " + label("days") : label("unlimited")) +
+            (report.retention_floor ? " · " + label("retention-floor") + " " + report.retention_floor : ""));
         $("#geoip-unknown").text(numbers.format(period.unknown));
         $("#geoip-days").text(period.checkpoint_days + " / " + period.period_days);
         $("#geoip-range").text(period.from === period.to ? period.from : period.from + " – " + period.to);
@@ -126,33 +293,32 @@ $(function () {
         show("#geoip-malformed", report.malformed_records > 0);
         const body = $("#geoip-table tbody").empty();
         period.countries.forEach(function (item) {
-            const ratio = period.total > 0 ? item.packets / period.total : 0;
-            const share = Math.max(0, Math.min(1, ratio));
-            const label = countryName(item.country);
-            const row = $("<tr>");
-            row.append($("<td>").text(label === item.country ? label : label + " (" + item.country + ")"));
-            row.append($("<td>", {"class": "text-right"}).text(numbers.format(item.packets)));
-            const shareCell = $("<td>");
-            const bar = $("<div>", {"class": "progress", "style": "height: 8px; margin: 4px 0;"});
-            bar.append($("<div>", {"class": "progress-bar progress-bar-danger"}).css("width", (share * 100) + "%"));
-            shareCell.append($("<span>").text(percentages.format(share)), bar);
-            row.append(shareCell);
+            const name = countryName(item.country);
+            const row = $("<tr>").data("country", item.country);
+            row.append($("<td>").append($("<button>", {type:"button",class:"btn btn-link",style:"padding:0;text-align:left;"}).text(name === item.country ? name : name + " (" + item.country + ")").on("click", () => chooseCountry(item.country))));
+            row.append($("<td>", {class:"text-right text-success"}).text(valueFor("allowed", item.allowed)));
+            row.append($("<td>", {class:"text-right text-danger"}).text(valueFor("blocked", item.blocked)));
+            row.append($("<td>", {class:"text-right"}).text(numbers.format(item.blocked + item.allowed)));
+            row.append($("<td>", {class:"text-right"}).text(rate(item)));
             body.append(row);
         });
+        renderTrend(period);
+        renderMap();
         show("#geoip-empty", period.countries.length === 0);
         show("#geoip-result", true);
     }
 
-    function refresh() {
+    function refresh(silent = false) {
         if (active) {
             return;
         }
         active = true;
-        report = null;
         $("#geoip-refresh").prop("disabled", true);
-        root.find("#geoip-messages .alert").addClass("hidden");
-        show("#geoip-result", false);
-        show("#geoip-loading", true);
+        if (!silent || !report) {
+            root.find("#geoip-messages .alert").addClass("hidden");
+            show("#geoip-result", false);
+            show("#geoip-loading", true);
+        }
         $.ajax({
             url: "/api/geoipstatistics/report/summary",
             method: "GET",
@@ -161,6 +327,7 @@ $(function () {
             timeout: 15000
         }).done(function (data) {
             if (data && data.status === "ok" && data.periods) {
+                root.find("#geoip-messages .alert").addClass("hidden");
                 report = data;
                 render();
             } else if (data && data.status === "unavailable") {
@@ -178,7 +345,14 @@ $(function () {
     }
 
     $("#geoip-period").on("change", render);
-    $("#geoip-refresh").on("click", refresh);
+    $("#geoip-refresh").on("click", () => refresh());
+    $("#geoip-map-metric").on("change", renderMap);
+    $.ajax({url:"/ui/js/geoipstatistics/world.json",dataType:"json",cache:true,timeout:10000})
+        .done(data => { if (Array.isArray(data)) mapData = data; else mapFailed = true; renderMap(); })
+        .fail(() => { mapFailed = true; renderMap(); });
+    window.setInterval(() => {
+        if ($("#geoip-auto").prop("checked") && !document.hidden) refresh(true);
+    }, 30000);
     refresh();
 });
 </script>

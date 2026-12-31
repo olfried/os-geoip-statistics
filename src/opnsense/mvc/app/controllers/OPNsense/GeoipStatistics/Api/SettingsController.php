@@ -13,8 +13,15 @@ class SettingsController extends ApiMutableModelControllerBase
     protected function setActionHook()
     {
         $general = $this->getModel()->general;
-        if ((string)$general->enabled === '1' && (string)$general->rules === '') {
-            throw new UserException(gettext('Select at least one logged block rule.'));
+        $block = (string)$general->rules;
+        $pass = (string)$general->pass_rules;
+        $count = ($block === '' ? 0 : count(explode(',', $block))) +
+            ($pass === '' ? 0 : count(explode(',', $pass)));
+        if ($count > 16 || ((string)$general->enabled === '1' && $count === 0)) {
+            throw new UserException(gettext('Select 1–16 logged rules when enabled.'));
+        }
+        if (!in_array((string)$general->retention, ['0', '7', '30', '90', '180', '365', '730'], true)) {
+            throw new UserException(gettext('Invalid retention period.'));
         }
     }
 }

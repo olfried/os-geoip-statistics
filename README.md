@@ -2,16 +2,16 @@
 
 Native GeoIP traffic statistics for OPNsense.
 
-**Status: 0.2.1 preview. Reporting, settings and incremental collection tested on OPNsense 26.7.11p3 with 0.2.0. Version 0.2.1 corrects the dashboard service registration and package manifest; target verification and reboot testing are pending.**
+**Status: 0.3.0 preview. Version 0.2.1 gathering, settings and dashboard status verified on an OPNsense 26.7.11p3 test host. The 0.3.0 migration, pass/block counting, retention and map geometry have automated tests; deployment and native UI verification on OPNsense are pending.**
 
-See [upgrade instructions](docs/upgrade-0.2.md).
+See [0.3.0 upgrade instructions](docs/upgrade-0.3.md) and [previous release notes](docs/upgrade-0.2.md).
 
 ## First release
 
 - Reporting → GeoIP Statistics
-- Select logged GeoIP block rules by stable rule identifier.
-- Aggregate logged blocked packets by source country and time period.
-- Persist statistics across restarts using SQLite.
+- Select logged inbound pass and block rules by stable rule identifier and action, displaying the configured descriptions.
+- Aggregate logged passed and blocked packets by source country, daily and hourly time period. Show an offline interactive country map, timeline and block share.
+- Persist statistics across restarts using SQLite, with optional retention (unlimited by default).
 - Native OPNsense MVC/API frontend and configd integration.
 
 ## Architecture
@@ -98,12 +98,12 @@ cycle and retries later; storage errors stop the collector. Ctrl+C or SIGTERM
 requests a safe stop between file batches. Reports can be read in another
 process. The foreground mode has automated tests, a local SIGTERM smoke test, and has
 been exercised on OPNsense 26.7.
-Version 0.2.0 includes a native rc service and OPNsense configuration model.
+Version 0.3.0 keeps the native rc service and adds pass rules, hourly counters and optional retention. Version-1 and version-2 databases migrate to version 3 transactionally; existing daily block totals and offsets are retained.
 Per-rule checkpoints permit changing the selection without double-counting;
 new rules backfill retained logs. Historical data from deselected rules is retained. Replaced or truncated files fail safely rather than being silently
 recounted. Rotation assumes separate, retained daily files; old-file rewrites
 outside the checkpoint fingerprint, gaps caused by missing logs, nonstandard
-rotation and retention policy still require further handling. Reports reflect
+rotation still requires further handling. Retention expires only aggregate data; a persistent cutoff prevents old logs from resurrecting expired counts. Reports reflect
 collected records and the GeoIP database at collection time, not necessarily
 complete historical traffic. A subsequent report does not reclassify old counts.
 
@@ -111,7 +111,7 @@ complete historical traffic. A subsequent report does not reclassify old counts.
 
 The module provides a native MVC page intended for **Reporting → GeoIP Statistics**,
 with today, yesterday, rolling seven and thirty calendar days, and year to date, an aggregated country
-table, and explicit unknown-country and log-coverage information. It uses
+table, local map, timeline and explicit unknown-country and log-coverage information. It can refresh automatically every 30 seconds. Block percentages compare selected logged pass and block records only, not all network traffic, connections or attackers. It uses
 OPNsense's documented [controllers and views](https://docs.opnsense.org/development/frontend/controller.html),
 [ACL](https://docs.opnsense.org/development/components/acl.html), and
 [configd](https://docs.opnsense.org/development/backend/configd.html) mechanisms.
@@ -126,7 +126,7 @@ python3 -B report_api.py --database statistics.sqlite
 
 The report is a consistent SQLite snapshot for the requested predefined periods.
 The report includes generation time and last successful collection time.
-The 0.1.0 reporting page was verified on OPNsense; the new settings page and service lifecycle still need a target test.
+The 0.2.1 reporting, settings and service dashboard were verified on OPNsense; 0.3.0 UI and boot lifecycle still need a target test.
 Do not install this preview on a production firewall.
 
 ## Building an offline local test package on OPNsense
@@ -145,7 +145,7 @@ anything, and does not change firewall settings. The staging logic is tested
 locally; the actual FreeBSD package build must be validated on the target.
 
 After reviewing the resulting package, on the test firewall only, install it with
-`pkg add /path/to/os-geoip-statistics-0.2.1.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
+`pkg add /path/to/os-geoip-statistics-0.3.0.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
 To display existing aggregate data, place a stopped collector's SQLite snapshot
 at the default database path, owned by root, with directory mode 0700 and file
 mode 0600. Do not copy raw firewall logs. Do not overwrite an existing DB.
@@ -156,14 +156,12 @@ The collector is disabled until explicitly enabled in Reporting > GeoIP Statisti
 package may be removed with `pkg delete os-geoip-statistics`, followed by the
 same configd and cache refresh. The separately created database remains intact.
 
+## Map data
+
+The offline map is derived from [Natural Earth 1:110m admin-0 countries](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_admin_0_countries.geojson), source blob `1e6ab74c7042f97013be69ceec798be8e1aff27d`. [Natural Earth data are public domain](https://www.naturalearthdata.com/about/terms-of-use/). The compact paths use an equirectangular projection and ISO_A2_EH identifiers; some small territories do not have a drawable polygon and stay in the table. No network map service is called. To regenerate from a downloaded source file, use `python3 tools/generate_world_map.py SOURCE_JSON src/opnsense/www/js/geoipstatistics/world.json`.
+
 ## Roadmap
 
-1. Verify OPNsense 26.7 log format, rule identifiers and existing GeoIP data access.
-2. Implement and test GeoIP lookup (done; smoke-tested on OPNsense).
-3. Implement and test collector with anonymized fixtures (snapshot prototype tested on OPNsense).
-4. Implement persistent storage and retention (incremental SQLite tested on OPNsense; foreground loop implemented; service integration implemented in 0.2.0; on-device testing and retention pending).
-5. Implement native reporting frontend (0.1.0 reporting UI verified; new settings pending on-device verification).
-6. Package and test on an isolated OPNsense installation (0.1.0 verified; 0.2.0 pending).
+Complete on-device validation of 0.3.0, including native UI and map delivery, reboot and rotation checks, resource use when selecting pass rules, and eventual publication as an official plugin. The preview does not modify firewall rules or delete source logs.
 
 Follow the [OPNsense plugin conventions](https://github.com/opnsense/plugins). See LICENSE for licensing terms.
-

@@ -14,12 +14,12 @@ import sqlite3
 import sys
 import time
 
-from collector import FilterLogError, parse_block
+from collector import FilterLogError, parse_packet
 from geoip_lookup import DEFAULT_DIRECTORY, GeoIPDataError, GeoIPLookup
 
 _LOG_NAME = re.compile(r"filter_(\d{8})\.log")
 _ANCHOR_BYTES = 4096
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 
 
 class StorageError(RuntimeError):
@@ -32,6 +32,8 @@ class Batch:
     ignored: int = 0
     malformed: int = 0
     matched: int = 0
+    blocked: int = 0
+    allowed: int = 0
     incomplete_tail: int = 0
 
 
@@ -48,9 +50,9 @@ def _log_identity(stat):
     return stat.st_dev, stat.st_ino
 
 
-def _rule_selection(rules):
+def _rule_selection(rules, allow_empty=False):
     rules = sorted(set(rules))
-    if not rules or any(not label or label == "0" for label in rules):
+    if (not rules and not allow_empty) or any(not label or label == "0" for label in rules):
         raise ValueError("Select at least one non-empty, non-zero rule label")
     return rules
 
@@ -66,8 +68,15 @@ class StatisticsStore:
     edit in older bytes. Rotation must retain daily files until collected.
     """
 
-    def __init__(self, path, rules):
-        self.rules = frozenset(_rule_selection(rules))
+    def __init__(self, path, rules, pass_rules=(), retention=0):
+        self.rules = frozenset(_rule_selection(rules, allow_empty=True))
+        self.pass_rules = frozenset(_rule_selection(pass_rules, allow_empty=True))
+        self.selections = frozenset((r, "block") for r in self.rules) | frozenset((r, "pass") for r in self.pass_rules)
+        if not self.selections:
+            raise ValueError("Select at least one rule")
+        if not 0 <= retention <= 3650:
+            raise ValueError("Invalid retention")
+        self.retention = retention
         self.connection = sqlite3.connect(path, timeout=30, isolation_level=None)
         try:
             self._initialize()
@@ -82,47 +91,72 @@ class StatisticsStore:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 db.execute("CREATE TABLE configuration (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-                db.execute("""
-                    CREATE TABLE country_totals (
-                        day TEXT NOT NULL,
-                        rule TEXT NOT NULL,
-                        country TEXT NOT NULL,
-                        packets INTEGER NOT NULL CHECK(packets >= 0),
-                        PRIMARY KEY(day, rule, country)
-                    )
-                """)
-                self._create_checkpoints(db)
-                db.execute("INSERT INTO configuration VALUES ('rules', ?)",
-                           (json.dumps(sorted(self.rules)),))
-                db.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
-            elif version == 1:
-                self._migrate_v1(db)
+                self._create_v3_tables(db)
+            elif version in (1, 2):
+                if version == 1:
+                    self._migrate_v1(db)
+                self._migrate_v2(db)
             elif version != _SCHEMA_VERSION:
                 raise StorageError(f"Unsupported database schema version {version}")
-            db.execute("UPDATE configuration SET value=? WHERE key='rules'",
-                       (json.dumps(sorted(self.rules)),))
+            for key, value in (("rules", json.dumps(sorted(self.rules))),
+                               ("pass_rules", json.dumps(sorted(self.pass_rules))),
+                               ("retention_days", str(self.retention))):
+                db.execute("INSERT INTO configuration VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                           (key, value))
+            db.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
             db.commit()
         except BaseException:
             db.rollback()
             raise
 
     @staticmethod
-    def _create_checkpoints(db):
-        db.execute("""
+    def _create_checkpoints(db, v2=False):
+        action = "" if v2 else "action TEXT NOT NULL CHECK(action IN ('pass','block')),"
+        pk = "name, rule" if v2 else "name, rule, action"
+        db.execute(f"""
             CREATE TABLE checkpoints (
-                name TEXT NOT NULL,
-                rule TEXT NOT NULL,
-                device INTEGER NOT NULL,
-                inode INTEGER NOT NULL,
-                offset INTEGER NOT NULL,
-                anchor TEXT NOT NULL,
-                scanned INTEGER NOT NULL,
-                ignored INTEGER NOT NULL,
-                malformed INTEGER NOT NULL,
-                matched INTEGER NOT NULL,
-                PRIMARY KEY(name, rule)
+                name TEXT NOT NULL, rule TEXT NOT NULL, {action}
+                device INTEGER NOT NULL, inode INTEGER NOT NULL,
+                offset INTEGER NOT NULL, anchor TEXT NOT NULL,
+                scanned INTEGER NOT NULL, ignored INTEGER NOT NULL,
+                malformed INTEGER NOT NULL, matched INTEGER NOT NULL,
+                PRIMARY KEY({pk})
             )
         """)
+
+    @classmethod
+    def _create_v3_tables(cls, db):
+        db.execute("""
+            CREATE TABLE country_totals (
+                day TEXT NOT NULL, rule TEXT NOT NULL,
+                action TEXT NOT NULL CHECK(action IN ('pass','block')),
+                country TEXT NOT NULL, packets INTEGER NOT NULL CHECK(packets >= 0),
+                PRIMARY KEY(day, rule, action, country)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE hourly_totals (
+                day TEXT NOT NULL, hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23),
+                rule TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN ('pass','block')),
+                packets INTEGER NOT NULL CHECK(packets >= 0),
+                PRIMARY KEY(day, hour, rule, action)
+            )
+        """)
+        cls._create_checkpoints(db)
+
+    def _migrate_v2(self, db):
+        # Prior releases counted only blocks and kept daily totals. Preserve
+        # their counters/offsets exactly; hourly history cannot be invented.
+        db.execute("ALTER TABLE country_totals RENAME TO country_totals_v2")
+        db.execute("ALTER TABLE checkpoints RENAME TO checkpoints_v2")
+        self._create_v3_tables(db)
+        db.execute("INSERT INTO country_totals SELECT day, rule, 'block', country, packets FROM country_totals_v2")
+        db.execute("""
+            INSERT INTO checkpoints SELECT name, rule, 'block', device, inode, offset,
+                anchor, scanned, ignored, malformed, matched FROM checkpoints_v2
+        """)
+        db.execute("DROP TABLE country_totals_v2")
+        db.execute("DROP TABLE checkpoints_v2")
 
     def _migrate_v1(self, db):
         saved = db.execute("SELECT value FROM configuration WHERE key='rules'").fetchone()
@@ -130,7 +164,7 @@ class StatisticsStore:
             raise StorageError("Missing version 1 rule selection")
         old_rules = _rule_selection(json.loads(saved[0]))
         db.execute("ALTER TABLE checkpoints RENAME TO checkpoints_v1")
-        self._create_checkpoints(db)
+        self._create_checkpoints(db, v2=True)
         for rule in old_rules:
             # The old scanner had a common file offset for all selected rules.
             # Its diagnostic counters were shared, not per-rule; preserve the
@@ -141,7 +175,39 @@ class StatisticsStore:
                     malformed, matched FROM checkpoints_v1
             """, (rule,))
         db.execute("DROP TABLE checkpoints_v1")
-        db.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
+        db.execute("PRAGMA user_version = 2")
+
+    def _check_selection(self):
+        current = dict(self.connection.execute("SELECT key, value FROM configuration WHERE key IN ('rules', 'pass_rules', 'retention_days')"))
+        if (json.loads(current.get("rules", "[]")) != sorted(self.rules)
+                or json.loads(current.get("pass_rules", "[]")) != sorted(self.pass_rules)
+                or current.get("retention_days") != str(self.retention)):
+            raise StorageError("Another collector changed the active rule selection")
+
+    def retention_floor(self):
+        row = self.connection.execute("SELECT value FROM configuration WHERE key='retention_floor'").fetchone()
+        return row[0] if row else ""
+
+    def prune(self, today=None):
+        """Expire only aggregates/checkpoints, never the source filter logs."""
+        today = today or date.today()
+        db = self.connection
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            self._check_selection()
+            floor = self.retention_floor()
+            cutoff = (today - timedelta(days=self.retention - 1)).isoformat() if self.retention else ""
+            cutoff = max(floor, cutoff)
+            if cutoff > floor:
+                for table in ("country_totals", "hourly_totals"):
+                    db.execute(f"DELETE FROM {table} WHERE day < ?", (cutoff,))
+                db.execute("DELETE FROM checkpoints WHERE name < ?", ("filter_" + cutoff.replace("-", "") + ".log",))
+                db.execute("INSERT INTO configuration VALUES ('retention_floor', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (cutoff,))
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        return cutoff
 
     def mark_success(self):
         from datetime import datetime
@@ -169,17 +235,19 @@ class StatisticsStore:
         # one of them reads and commits a given offset.
         db.execute("BEGIN IMMEDIATE")
         try:
-            current = db.execute("SELECT value FROM configuration WHERE key='rules'").fetchone()
-            if current is None or json.loads(current[0]) != sorted(self.rules):
-                raise StorageError("Another collector changed the active rule selection")
+            self._check_selection()
+            floor = self.retention_floor()
+            if floor and path.name < "filter_" + floor.replace("-", "") + ".log":
+                db.commit()
+                return Batch()
             # Rules with identical checkpoints share one read of the file.
-            existing = {row[0]: row[1:] for row in db.execute("""
-                SELECT rule, device, inode, offset, anchor FROM checkpoints
+            existing = {tuple(row[:2]): row[2:] for row in db.execute("""
+                SELECT rule, action, device, inode, offset, anchor FROM checkpoints
                 WHERE name=?
             """, (path.name,))}
             groups = {}
-            for rule in sorted(self.rules):
-                groups.setdefault(existing.get(rule), set()).add(rule)
+            for selection in sorted(self.selections):
+                groups.setdefault(existing.get(selection), set()).add(selection)
             total = Batch()
             with path.open("rb") as source:
                 device, inode = _log_identity(os.fstat(source.fileno()))
@@ -198,6 +266,7 @@ class StatisticsStore:
                     remaining = limit - offset
                     batch = Batch()
                     counts = Counter()
+                    hourly = Counter()
                     matched_by_rule = Counter()
                     while remaining:
                         line = source.readline(remaining)
@@ -210,17 +279,23 @@ class StatisticsStore:
                         offset += len(line)
                         batch.scanned += 1
                         try:
-                            packet = parse_block(line.decode("utf-8"), rules)
+                            packet = parse_packet(line.decode("utf-8"), rules)
                         except (FilterLogError, UnicodeError):
                             batch.malformed += 1
                             continue
-                        if packet is None:
+                        if packet is None or (floor and packet.timestamp.date().isoformat() < floor):
                             batch.ignored += 1
                         else:
                             country = lookup.lookup(packet.source)
-                            counts[(packet.timestamp.date().isoformat(), packet.rule, country)] += 1
-                            matched_by_rule[packet.rule] += 1
+                            day = packet.timestamp.date().isoformat()
+                            counts[(day, packet.rule, packet.action, country)] += 1
+                            hourly[(day, packet.timestamp.hour, packet.rule, packet.action)] += 1
+                            matched_by_rule[(packet.rule, packet.action)] += 1
                             batch.matched += 1
+                            if packet.action == "pass":
+                                batch.allowed += 1
+                            else:
+                                batch.blocked += 1
 
                     if previous is not None and _anchor(source, previous[2]) != previous[3]:
                         raise StorageError(f"{path.name}: checkpoint changed during collection")
@@ -229,17 +304,21 @@ class StatisticsStore:
                         raise StorageError(f"{path.name}: log changed during collection")
                     new_anchor = _anchor(source, offset)
                     db.executemany("""
-                        INSERT INTO country_totals(day, rule, country, packets) VALUES (?, ?, ?, ?)
-                        ON CONFLICT(day, rule, country) DO UPDATE SET packets=packets+excluded.packets
+                        INSERT INTO country_totals(day, rule, action, country, packets) VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(day, rule, action, country) DO UPDATE SET packets=packets+excluded.packets
                     """, ((*key, count) for key, count in counts.items()))
                     db.executemany("""
-                        INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(name, rule) DO UPDATE SET offset=excluded.offset, anchor=excluded.anchor,
+                        INSERT INTO hourly_totals VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(day, hour, rule, action) DO UPDATE SET packets=packets+excluded.packets
+                    """, ((*key, count) for key, count in hourly.items()))
+                    db.executemany("""
+                        INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(name, rule, action) DO UPDATE SET offset=excluded.offset, anchor=excluded.anchor,
                             scanned=scanned+excluded.scanned, ignored=ignored+excluded.ignored,
                             malformed=malformed+excluded.malformed, matched=matched+excluded.matched
-                    """, ((path.name, rule, device, inode, offset, new_anchor, batch.scanned,
-                           batch.scanned - batch.malformed - matched_by_rule[rule],
-                           batch.malformed, matched_by_rule[rule]) for rule in rules))
+                    """, ((path.name, rule, action, device, inode, offset, new_anchor, batch.scanned,
+                           batch.scanned - batch.malformed - matched_by_rule[(rule, action)],
+                           batch.malformed, matched_by_rule[(rule, action)]) for rule, action in rules))
                     for field in total.__dataclass_fields__:
                         setattr(total, field, getattr(total, field) + getattr(batch, field))
             db.commit()
@@ -278,7 +357,7 @@ def read_report(path, day):
         placeholders = ",".join("?" for _ in rules)
         return db.execute(f"""
             SELECT country, SUM(packets) AS total FROM country_totals
-            WHERE day=? AND rule IN ({placeholders}) GROUP BY country ORDER BY total DESC, country
+            WHERE day=? AND action='block' AND rule IN ({placeholders}) GROUP BY country ORDER BY total DESC, country
         """, (day.isoformat(), *rules)).fetchall()
     finally:
         db.close()
@@ -301,7 +380,10 @@ def print_day_report(path, day, output=sys.stdout):
 def collect_batch(store, lookup, log_dir, should_stop=lambda: False, verbose=True, quiet=False):
     """Collect all retained daily logs with one already-loaded GeoIP index."""
     totals = Batch()
+    floor = store.prune()
     for path in daily_logs(log_dir):
+        if floor and path.name < "filter_" + floor.replace("-", "") + ".log":
+            continue
         if should_stop():
             break
         if verbose:
@@ -310,9 +392,9 @@ def collect_batch(store, lookup, log_dir, should_stop=lambda: False, verbose=Tru
         for field in totals.__dataclass_fields__:
             setattr(totals, field, getattr(totals, field) + getattr(batch, field))
         if not quiet and (verbose or batch.scanned or batch.incomplete_tail):
-            print(f"  {path.name}: new records: {batch.scanned:,}; blocked: {batch.matched:,}", flush=True)
+            print(f"  {path.name}: new records: {batch.scanned:,}; blocked: {batch.blocked:,}; allowed: {batch.allowed:,}", flush=True)
     if not quiet:
-        print(f"New records: {totals.scanned:,}; blocked: {totals.matched:,}; "
+        print(f"New records: {totals.scanned:,}; blocked: {totals.blocked:,}; allowed: {totals.allowed:,}; "
               f"ignored: {totals.ignored:,}; malformed: {totals.malformed:,}; "
               f"incomplete tails (pending): {totals.incomplete_tail}", flush=True)
     if totals.malformed:
@@ -359,7 +441,9 @@ def main(argv=None):
     collect = commands.add_parser("collect", help="Collect new records from retained daily logs")
     collect.add_argument("--log-dir", type=Path, default=Path("/var/log/filter"))
     collect.add_argument("--geoip-dir", type=Path, default=DEFAULT_DIRECTORY)
-    collect.add_argument("--rule", required=True, action="append")
+    collect.add_argument("--rule", default=[], action="append")
+    collect.add_argument("--pass-rule", default=[], action="append")
+    collect.add_argument("--retention", default=0, type=int, help="Days to retain; 0 = unlimited")
     collect.add_argument("--interval", type=positive_interval,
                          help="Repeat in the foreground every N seconds; default: one-shot")
     collect.add_argument("--quiet", action="store_true", help="Suppress routine watch output")
@@ -390,7 +474,7 @@ def main(argv=None):
             return 0
         # New files created by this command are private to the invoking user.
         os.umask(0o077)
-        rules = _rule_selection(args.rule)
+        rules = _rule_selection(args.rule, allow_empty=True)
         if args.interval is not None:
             for signum in (signal.SIGINT, signal.SIGTERM):
                 previous_handlers[signum] = signal.signal(signum, request_stop)
@@ -398,7 +482,7 @@ def main(argv=None):
         started = time.monotonic()
         lookup = GeoIPLookup(args.geoip_dir)
         print(f"GeoIP index ready ({time.monotonic()-started:.1f} s)", file=sys.stderr, flush=True)
-        with StatisticsStore(args.database, rules) as store:
+        with StatisticsStore(args.database, rules, args.pass_rule, args.retention) as store:
             if args.interval is None:
                 totals = collect_batch(store, lookup, args.log_dir)
                 return 1 if totals.malformed else 0

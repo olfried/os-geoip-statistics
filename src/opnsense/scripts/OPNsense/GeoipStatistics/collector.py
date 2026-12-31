@@ -34,10 +34,11 @@ class BlockedPacket:
     timestamp: datetime
     rule: str
     source: str
+    action: str = "block"
 
 
-def parse_block(line, rules):
-    """Return a selected inbound block or None for an unrelated record.
+def parse_packet(line, selections):
+    """Return a selected inbound pass/block or None for an unrelated record.
 
     Malformed records raise FilterLogError. The source IP exists only in
     memory, so a caller can classify it without retaining raw addresses.
@@ -49,7 +50,7 @@ def parse_block(line, rules):
     fields = header["payload"].split(",", 20)
     if len(fields) < 8:
         raise FilterLogError("Incomplete PF fields")
-    if fields[3] not in rules or fields[6] != "block" or fields[7] != "in":
+    if (fields[3], fields[6]) not in selections or fields[6] not in ("block", "pass") or fields[7] != "in":
         return None
 
     # OPNsense filterlog has different IPv4 and IPv6 field layouts.
@@ -75,7 +76,11 @@ def parse_block(line, rules):
             raise ValueError("Mismatched family")
     except ValueError as exc:
         raise FilterLogError("Invalid timestamp or IP address") from exc
-    return BlockedPacket(timestamp, fields[3], str(source))
+    return BlockedPacket(timestamp, fields[3], str(source), fields[6])
+
+
+def parse_block(line, rules):
+    return parse_packet(line, {(rule, "block") for rule in rules})
 
 
 @dataclass

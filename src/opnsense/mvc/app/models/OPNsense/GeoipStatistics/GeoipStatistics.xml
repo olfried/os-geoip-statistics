@@ -13,6 +13,17 @@
                 <Mask>/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:,(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})){0,15}$/D</Mask>
                 <ValidationMessage>Select up to 16 valid rule identifiers.</ValidationMessage>
             </rules>
+            <pass_rules type="TextField">
+                <Required>N</Required>
+                <Mask>/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:,(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})){0,15}$/D</Mask>
+                <ValidationMessage>Select up to 16 valid rule identifiers.</ValidationMessage>
+            </pass_rules>
+            <retention type="IntegerField">
+                <Default>0</Default>
+                <Required>Y</Required>
+                <MinimumValue>0</MinimumValue>
+                <MaximumValue>730</MaximumValue>
+            </retention>
             <interval type="IntegerField">
                 <Default>10</Default>
                 <Required>Y</Required>

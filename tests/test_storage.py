@@ -133,38 +133,88 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(store.collect_file(self.path, self.lookup).scanned, 0)
         self.assertEqual(read_report(self.database, self.day), [("DE", 2), ("US", 2)])
 
-    def test_v1_migration_preserves_totals_offsets_and_adds_rule(self):
+    def _old_database(self, version):
         self.append(record() + record(rule=OTHER, version=6))
         with self.store() as store:
             store.collect_file(self.path, self.lookup)
-        # Reconstruct the exact version 1 schema using a counted log, as it
-        # exists on an upgraded firewall. No raw production data is used.
         with sqlite3.connect(self.database) as db:
+            db.execute("ALTER TABLE country_totals RENAME TO new_totals")
+            db.execute("CREATE TABLE country_totals (day TEXT NOT NULL, rule TEXT NOT NULL, country TEXT NOT NULL, packets INTEGER NOT NULL CHECK(packets >= 0), PRIMARY KEY(day, rule, country))")
+            db.execute("INSERT INTO country_totals SELECT day, rule, country, packets FROM new_totals")
+            db.execute("DROP TABLE new_totals")
+            db.execute("DROP TABLE hourly_totals")
             db.execute("ALTER TABLE checkpoints RENAME TO new_checkpoints")
-            db.execute("""
-                CREATE TABLE checkpoints (
-                    name TEXT PRIMARY KEY, device INTEGER NOT NULL,
+            rule_column = "" if version == 1 else "rule TEXT NOT NULL,"
+            pk = "name" if version == 1 else "name, rule"
+            db.execute(f"""CREATE TABLE checkpoints (
+                    name TEXT NOT NULL, {rule_column} device INTEGER NOT NULL,
                     inode INTEGER NOT NULL, offset INTEGER NOT NULL,
                     anchor TEXT NOT NULL, scanned INTEGER NOT NULL,
                     ignored INTEGER NOT NULL, malformed INTEGER NOT NULL,
-                    matched INTEGER NOT NULL
-                )
-            """)
-            db.execute("""
-                INSERT INTO checkpoints SELECT
-                    name, device, inode, offset, anchor, scanned, ignored, malformed, matched
-                FROM new_checkpoints
-            """)
+                    matched INTEGER NOT NULL, PRIMARY KEY({pk}))""")
+            rule_select = "" if version == 1 else "rule,"
+            db.execute(f"INSERT INTO checkpoints SELECT name, {rule_select} device, inode, offset, anchor, scanned, ignored, malformed, matched FROM new_checkpoints")
             db.execute("DROP TABLE new_checkpoints")
-            db.execute("PRAGMA user_version=1")
+            db.execute("DELETE FROM configuration WHERE key IN ('pass_rules','retention_days')")
+            db.execute(f"PRAGMA user_version={version}")
+
+    def check_migration(self, version):
+        self._old_database(version)
         from report_api import build_report
         self.assertEqual(build_report(self.database, self.day)["periods"]["today"]["total"], 1)
         with self.store([RULE, OTHER]) as store:
             self.assertEqual(store.collect_file(self.path, self.lookup).matched, 1)
             self.assertEqual(store.collect_file(self.path, self.lookup).scanned, 0)
-            self.assertEqual(store.connection.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(store.connection.execute("PRAGMA user_version").fetchone()[0], 3)
         self.assertEqual(read_report(self.database, self.day), [("DE", 1), ("US", 1)])
-        self.assertEqual(build_report(self.database, self.day)["periods"]["today"]["checkpoint_days"], 1)
+        period = build_report(self.database, self.day)["periods"]["today"]
+        self.assertEqual(period["checkpoint_days"], 1)
+        self.assertTrue(period["hourly_partial"])
+
+    def test_v1_migration_preserves_totals_offsets_and_adds_rule(self):
+        self.check_migration(1)
+
+    def test_v2_migration_preserves_totals_offsets_and_adds_rule(self):
+        self.check_migration(2)
+
+    def test_pass_backfill_and_same_rule_changed_action(self):
+        from report_api import build_report
+        self.append(record() + record(action="pass") + record(rule=OTHER, action="pass", version=6))
+        with self.store() as store:
+            self.assertEqual(store.collect_file(self.path, self.lookup).blocked, 1)
+        with StatisticsStore(self.database, [RULE], [RULE, OTHER]) as store:
+            batch = store.collect_file(self.path, self.lookup)
+            self.assertEqual((batch.blocked, batch.allowed), (0, 2))
+            self.assertEqual(store.collect_file(self.path, self.lookup).matched, 0)
+        period = build_report(self.database, self.day)["periods"]["today"]
+        self.assertEqual((period["blocked"], period["allowed"]), (1, 2))
+        self.assertEqual(sum(row["allowed"] or 0 for row in period["series"]), 2)
+        self.assertFalse(period["hourly_partial"])
+        with StatisticsStore(self.database, [], [RULE, OTHER]) as store:
+            self.assertEqual(store.collect_file(self.path, self.lookup).matched, 0)
+        period = build_report(self.database, self.day)["periods"]["today"]
+        self.assertEqual((period["blocked"], period["allowed"]), (0, 2))
+
+    def test_retention_is_permanent_and_does_not_delete_logs(self):
+        from report_api import build_report
+        self.append(record())
+        second = self.root / "filter_20260116.log"
+        second.write_text(record(timestamp="2026-01-16T00:01:00+01:00", version=6))
+        with self.store() as store:
+            store.collect_file(self.path, self.lookup)
+            store.collect_file(second, self.lookup)
+        with StatisticsStore(self.database, [RULE], retention=1) as store:
+            self.assertEqual(store.prune(date(2026, 1, 16)), "2026-01-16")
+            self.assertEqual(store.collect_file(self.path, self.lookup).matched, 0)
+        self.assertTrue(self.path.exists())
+        self.assertEqual(read_report(self.database, self.day), [])
+        with self.store() as store:
+            self.assertEqual(store.prune(date(2026, 1, 16)), "2026-01-16")
+            self.assertEqual(store.collect_file(self.path, self.lookup).matched, 0)
+        report = build_report(self.database, date(2026, 1, 16))
+        self.assertEqual(report["periods"]["last7"]["blocked"], 1)
+        self.assertEqual(report["periods"]["last7"]["checkpoint_days"], 1)
+        self.assertEqual(report["retention_floor"], "2026-01-16")
 
     def test_concurrent_selection_change_fails_old_collector(self):
         self.append(record())

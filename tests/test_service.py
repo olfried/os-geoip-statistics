@@ -40,7 +40,7 @@ class ServiceTests(unittest.TestCase):
         self.write(enabled="0", rules="")
         self.assertEqual(read_settings(self.config), Settings(False, (), 10))
 
-    def test_rule_discovery_only_logged_inbound_block(self):
+    def test_rule_discovery_only_logged_inbound_pass_or_block(self):
         rule_text = f"""
 block drop in log quick on bridge0 inet from any to any label "{self.uuid}"
 block drop in log quick on bridge1 inet from any to any label "{self.uuid}"
@@ -54,6 +54,29 @@ block drop in log quick on bridge0 inet all label "{self.hash_label}"
         result = discover_rules(rule_text, config)
         self.assertEqual({r["id"] for r in result}, {self.hash_label, self.uuid})
         self.assertEqual(next(r for r in result if r["id"] == self.uuid)["description"], "GeoIP")
+        self.assertEqual({(r["id"], r["action"]) for r in result}, {(self.hash_label, "block"), (self.hash_label, "pass"), (self.uuid, "block")})
+        self.assertNotIn(self.uuid, next(r for r in result if r["id"] == self.uuid)["summary"])
+
+    def test_new_firewall_description_and_system_names(self):
+        cfg = ET.fromstring(f"""<opnsense><OPNsense><Firewall><Filter><rules>
+            <rule uuid="{self.uuid}"><description>Block other countries</description></rule>
+            </rules><snatrules><rule uuid="{self.uuid}"><description>Not a filter rule</description></rule></snatrules>
+            </Filter></Firewall></OPNsense></opnsense>""")
+        loaded = f'block drop in log quick on bridge0 inet from any to <TEST_ALIAS> label "{self.uuid}"\nblock drop in log inet all label "{self.hash_label}"'
+        result = discover_rules(loaded, cfg)
+        chosen = next(r for r in result if r["id"] == self.uuid)
+        self.assertEqual(chosen["description"], "Block other countries")
+        self.assertIn("<TEST_ALIAS>", chosen["summary"])
+        self.assertEqual(next(r for r in result if r["id"] == self.hash_label)["kind"], "all-ipv4")
+
+    def test_pass_only_and_retention_settings(self):
+        self.write(rules="")
+        original = self.config.read_text()
+        self.config.write_text(original.replace("</general>", f"<pass_rules>{self.uuid}</pass_rules><retention>90</retention></general>"))
+        self.assertEqual(read_settings(self.config), Settings(True, (), 10, (self.uuid,), 90))
+        self.config.write_text(self.config.read_text().replace("<retention>90</retention>", "<retention>1</retention>"))
+        with self.assertRaises(ValueError):
+            read_settings(self.config)
 
     @patch("service.read_settings", return_value=Settings(False, (), 10))
     @patch("service.storage.main")
