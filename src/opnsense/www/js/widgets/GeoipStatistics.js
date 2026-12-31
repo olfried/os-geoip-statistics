@@ -18,7 +18,7 @@ export default class GeoipStatistics extends BaseWidget {
     getGridOptions() {
         // The dashboard grid uses pixel-height cells. A saved empty widget
         // may otherwise retain a height that clips the recovered table.
-        return {minW: 3, minH: 290, sizeToContent: true};
+        return {minW: 3, minH: 360, sizeToContent: true};
     }
 
     getMarkup() {
@@ -62,6 +62,15 @@ export default class GeoipStatistics extends BaseWidget {
         }
     }
 
+    static trafficStyle(action) {
+        const colors = {
+            allowed: ['#2066a6', '#89c4ff'],
+            blocked: ['#b91c1c', '#ff9494']
+        };
+        const pair = colors[action];
+        return pair ? 'color:' + pair[0] + ';color:light-dark(' + pair.join(',') + ');' : '';
+    }
+
     static topCountries(rows, ranking, limit = 5) {
         const value = row => ranking === 'total' ? row.allowed + row.blocked : row[ranking];
         return rows.filter(row => value(row) > 0).sort((a, b) =>
@@ -97,14 +106,14 @@ export default class GeoipStatistics extends BaseWidget {
 
         this.content.append($('<div>', {class: 'text-muted'}).text(t.today + ' · ' + today.from));
         const totals = $('<div>').css({display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: '6px', margin: '6px 0 12px'});
-        for (const [label, value, color] of [
-            [t.allowed, number(today.allowed, allowed), 'text-success'],
-            [t.blocked, number(today.blocked, blocked), 'text-danger'],
+        for (const [label, value, action] of [
+            [t.allowed, number(today.allowed, allowed), allowed && today.allowed > 0 ? 'allowed' : ''],
+            [t.blocked, number(today.blocked, blocked), blocked && today.blocked > 0 ? 'blocked' : ''],
             [t.blockrate, rate, '']
         ]) {
             totals.append($('<div>').css({textAlign: 'center', minWidth: '0'}).append(
                 $('<div>', {class: 'text-muted'}).text(label),
-                $('<strong>', {class: color}).css({fontSize: '1.2em', overflowWrap: 'anywhere'}).text(value)
+                $('<strong>', {style: GeoipStatistics.trafficStyle(action)}).css({fontSize: '1.2em', overflowWrap: 'anywhere'}).text(value)
             ));
         }
         this.content.append(totals);
@@ -122,18 +131,26 @@ export default class GeoipStatistics extends BaseWidget {
             if (!rows.length) {
                 this.content.append($('<p>', {class: 'text-muted'}).text(t.empty));
             } else {
-                const table = $('<table>', {class: 'table table-condensed table-striped'}).css({marginBottom: '6px', width: '100%'});
-                const headers = $('<tr>').append($('<th>', {scope: 'col'}).text(t.country),
-                    $('<th>', {scope: 'col', class: 'text-right'}).text(t.allowed),
-                    $('<th>', {scope: 'col', class: 'text-right'}).text(t.blocked));
+                const table = $('<table>', {class: 'table table-condensed table-striped'}).css({marginBottom: '6px', width: '100%', tableLayout: 'fixed'});
+                const clipped = {whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'};
+                const headers = $('<tr>').append($('<th>', {scope: 'col', class: 'text-left'}).css({...clipped, width: '43%'}).attr('title', t.country).text(t.country),
+                    $('<th>', {scope: 'col', class: 'text-right'}).css(clipped).attr('title', t.allowed).text(t.allowed),
+                    $('<th>', {scope: 'col', class: 'text-right'}).css(clipped).attr('title', t.blocked).text(t.blocked));
                 table.append($('<thead>').append(headers));
                 const body = $('<tbody>');
                 for (const row of rows) {
                     const country = this.countryName(row.country);
+                    const trafficCell = (action, visible) => {
+                        const value = number(row[action], visible);
+                        const positive = visible && row[action] > 0;
+                        return $('<td>', {class: 'text-right' + (positive ? '' : ' text-muted'),
+                            style: positive ? GeoipStatistics.trafficStyle(action) : ''})
+                            .css(clipped).attr('title', value).text(value);
+                    };
                     body.append($('<tr>').append(
-                        $('<td>').css({overflowWrap: 'anywhere'}).attr('title', country + ' (' + row.country + ')').text(country),
-                        $('<td>', {class: 'text-right text-success'}).text(number(row.allowed, allowed)),
-                        $('<td>', {class: 'text-right text-danger'}).text(number(row.blocked, blocked))
+                        $('<td>', {class: 'text-left'}).css(clipped).attr('title', country + ' (' + row.country + ')').text(country),
+                        trafficCell('allowed', allowed),
+                        trafficCell('blocked', blocked)
                     ));
                 }
                 table.append(body);

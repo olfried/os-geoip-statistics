@@ -1,7 +1,8 @@
 # Installation and upgrades
 
-Version 0.4.1 is a preview intended for test firewalls. Reporting and the
-dashboard widget have been exercised on OPNsense 26.7.11p3 (amd64).
+Version 0.4.3 is a preview intended for test firewalls. Reporting and the
+dashboard widget have been exercised on OPNsense 26.7.11p3 (amd64). The
+0.4.3 map palette and simplified chart were verified on the test firewall.
 Reboot, rotation, retention and monitoring under the NRPE account still
 require target validation. Do not install on a production firewall yet.
 
@@ -27,8 +28,8 @@ It stages only plugin sources and LICENSE; no firewall configuration, logs
 or database is included. Review the package before installation:
 
 ```sh
-pkg info -F /root/geoip-test/os-geoip-statistics-0.4.1.pkg
-pkg add /root/geoip-test/os-geoip-statistics-0.4.1.pkg
+pkg info -F /root/geoip-test/os-geoip-statistics-0.4.3.pkg
+pkg add /root/geoip-test/os-geoip-statistics-0.4.3.pkg
 service configd restart
 rm -f /tmp/opnsense_menu_cache.xml /tmp/opnsense_acl_cache.json
 ```

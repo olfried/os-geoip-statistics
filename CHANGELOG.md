@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.3
+- Simplified the traffic chart to completed intervals only, with no future axis, partial-interval box or yellow band.
+- Retain gaps where historical data is missing and hide the empty chart until data is available.
+
+## 0.4.2
+- Replaced the blocked map palette with yellow, orange and red count bands.
+- Use blue for allowed packets and red for blocked packets throughout reports and the widget.
+- Keep long dashboard country names on one line, with full names in tooltips.
+
 ## 0.4.1
 - Fixed dashboard widget rendering in the mounted dashboard container.
 

@@ -2,7 +2,7 @@
 
 See where your firewall traffic comes from. Native GeoIP reporting for OPNsense — without changing firewall rules or sending data to external services.
 
-**Version 0.4.1 (preview)** · Tested on OPNsense 26.7.11p3 (amd64). For test environments only; not yet in the official plugin repository.
+**Version 0.4.3 (preview)** · Tested on OPNsense 26.7.11p3 (amd64). For test environments only; not yet in the official plugin repository.
 
 ## Features
 
@@ -16,11 +16,11 @@ See where your firewall traffic comes from. Native GeoIP reporting for OPNsense 
 
 Requires existing OPNsense GeoIP data and a matching pair of logged inbound GeoIP allow/block rules.
 
-For a **fresh installation**, extract the [0.4.1 source archive](https://github.com/olfried/os-geoip-statistics/archive/55aea7c823393f1590dd0dab04b7a582374c94b0.tar.gz) on a test firewall. From the extracted directory, run as root:
+For a **fresh installation**, extract the [0.4.3 source archive](https://github.com/olfried/os-geoip-statistics/archive/ed84160724699127c5fbb6e652d8c800725d4f2f.tar.gz) on a test firewall. From the extracted directory, run as root:
 
 ```sh
 python3 -B tools/build_package.py --output /root/geoip-test
-pkg add /root/geoip-test/os-geoip-statistics-0.4.1.pkg
+pkg add /root/geoip-test/os-geoip-statistics-0.4.3.pkg
 service configd restart
 rm -f /tmp/opnsense_menu_cache.xml /tmp/opnsense_acl_cache.json
 ```
