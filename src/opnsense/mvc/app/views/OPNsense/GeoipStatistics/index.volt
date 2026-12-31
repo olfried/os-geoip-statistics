@@ -54,22 +54,17 @@
                 · {{ lang._('Last collection') }}: <span id="geoip-collected">–</span>
             </p>
             <div class="panel panel-default">
-                <div class="panel-heading form-inline">
+                <div class="panel-heading form-inline" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;">
                     <strong>{{ lang._('World map') }}</strong>
-                    <select id="geoip-map-metric" class="form-control input-sm pull-right" style="margin-top: -3px;">
+                    <select id="geoip-map-metric" class="form-control input-sm" aria-label="{{ lang._('World map metric') }}">
                         <option value="blocked">{{ lang._('Blocked packets') }}</option>
                         <option value="allowed">{{ lang._('Allowed packets') }}</option>
                     </select>
                 </div>
                 <div class="panel-body">
                     <svg id="geoip-map" viewBox="0 0 1000 500" width="100%" role="group" aria-label="{{ lang._('Country traffic map') }}" style="max-height: 430px;"></svg>
-                    <div class="row">
-                        <div class="col-sm-6">
-                            <span id="geoip-map-legend" style="display:inline-block;width:110px;height:12px;border:1px solid #999;vertical-align:middle;"></span>
-                            <span id="geoip-map-scale" class="text-muted"></span>
-                        </div>
-                        <div class="col-sm-6 text-right" id="geoip-map-selection" role="status" aria-live="polite"></div>
-                    </div>
+                    <div id="geoip-map-legend" aria-label="{{ lang._('Packet count ranges') }}" style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:10px 0 12px;"></div>
+                    <p id="geoip-map-selection" role="status" aria-live="polite"></p>
                     <p class="help-block" id="geoip-map-note"></p>
                     <p class="help-block">{{ lang._('Natural Earth, public domain. Small territories may only appear in the table.') }}</p>
                 </div>
@@ -108,6 +103,7 @@
         <span data-label="map-unavailable">{{ lang._('World map unavailable.') }}</span>
         <span data-label="map-unmapped">{{ lang._('Packets without a drawable country') }}</span>
         <span data-label="map-prompt">{{ lang._('Select a country for details') }}</span>
+        <span data-label="map-no-rules">{{ lang._('No logged rules selected for this traffic type') }}</span>
         <span data-label="retention">{{ lang._('Statistics retention') }}</span>
         <span data-label="unlimited">{{ lang._('Indefinite') }}</span>
         <span data-label="days">{{ lang._('days') }}</span>
@@ -161,6 +157,23 @@ $(function () {
             countryName(mapCountry) + " · " + label("allowed") + ": " + valueFor("allowed", item ? item.allowed : 0) +
             " · " + label("blocked") + ": " + valueFor("blocked", item ? item.blocked : 0) : label("map-prompt"));
     }
+    function mapColorScale(metric, maximum) {
+        // Discrete count ranges are easier to compare than a continuous
+        // log gradient, particularly among the busiest countries. Expand
+        // the ranges for larger reporting periods, always showing the exact
+        // thresholds in the legend. Zero is distinct from any activity.
+        const factor = Math.max(1, Math.round(maximum / 6500));
+        const limits = [0, 1, 10 * factor, 100 * factor, 500 * factor,
+                        1000 * factor, 2500 * factor, 5000 * factor];
+        const palette = metric === "blocked" ?
+            ["#dedede", "#fff0ad", "#fbc64a", "#f49037", "#e34c36", "#c62c74", "#763da0", "#30235f"] :
+            ["#dedede", "#e1f3bd", "#a6d96a", "#58c0a3", "#1e99af", "#257bc1", "#3d50a6", "#32245b"];
+        return limits.map((min, index) => ({min, max: index < limits.length - 1 ? limits[index + 1] - 1 : Infinity, color: palette[index]}));
+    }
+    function mapShade(bins, count) {
+        const bin = bins.find(item => count >= item.min && count <= item.max);
+        return bin ? bin.color : bins[0].color;
+    }
     function renderMap() {
         if (!currentPeriod) return;
         const map = document.getElementById("geoip-map");
@@ -173,14 +186,23 @@ $(function () {
         const byCode = new Map(currentPeriod.countries.map(row => [row.country, row]));
         const drawable = new Set(mapData.filter(shape => shape.code).map(shape => shape.code));
         const max = Math.max(0, ...currentPeriod.countries.filter(row => drawable.has(row.country)).map(row => row[metric]));
-        const base = metric === "blocked" ? [180, 34, 43] : [30, 124, 66];
-        const shade = (n) => {
-            if (!available(metric) || !n || !max) return "#dedede";
-            const fraction = .18 + .82 * Math.log1p(n) / Math.log1p(max);
-            return "rgb(" + base.map(c => Math.round(246 + (c - 246) * fraction)).join(",") + ")";
-        };
-        $("#geoip-map-legend").css("background", "linear-gradient(to right,#dedede," + shade(1) + "," + shade(max) + ")");
-        $("#geoip-map-scale").text(available(metric) ? "0 – " + numbers.format(max) : "–");
+        const bins = mapColorScale(metric, max);
+        const metricAvailable = available(metric);
+        const shade = n => mapShade(bins, metricAvailable ? n : 0);
+        const legend = $("#geoip-map-legend").empty();
+        if (metricAvailable) {
+            for (const bin of bins) {
+                const range = bin.min === bin.max ? numbers.format(bin.min) :
+                    !Number.isFinite(bin.max) ? "≥ " + numbers.format(bin.min) :
+                    numbers.format(bin.min) + "–" + numbers.format(bin.max);
+                legend.append($("<span>", {style: "display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"}).append(
+                    $("<span>", {"aria-hidden": "true", style: "display:inline-block;width:20px;height:14px;border:1px solid #aaa;border-radius:2px;"}).css("background-color", bin.color),
+                    $("<span>").text(range)
+                ));
+            }
+        } else {
+            legend.append($("<span>", {class:"text-muted"}).text(label("map-no-rules")));
+        }
         for (const shape of mapData) {
             const item = byCode.get(shape.code);
             const node = svg("path", {d: shape.path, fill: shade(item ? item[metric] : 0),
