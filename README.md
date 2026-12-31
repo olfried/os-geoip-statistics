@@ -60,18 +60,43 @@ Example (replace the placeholder UUID with an actual logged GeoIP block rule):
 python3 -B collector.py --log /var/log/filter/latest.log --rule 00000000-0000-4000-8000-000000000001
 ```
 
-Run from the directory containing both backend modules. The prototype is a
-one-off diagnostic, not yet a persistent collector. Multiple invocations scan
-again from the beginning. Log rotation, offsets, storage, and the web UI are
-still pending. Exit status 1 indicates skipped malformed/incomplete records;
-status 2 indicates a failed report.
+Run from the directory containing both backend modules. This one-off diagnostic
+scans again from the beginning on each invocation. It has been tested with a
+real OPNsense 26.7 filter log; no malformed records were observed in that test.
+Exit status 1 indicates skipped malformed/incomplete records; status 2 indicates
+a failed report.
+
+## Persistent collector prototype
+
+An explicit collect command processes retained daily filter logs, saving each
+file's byte offset and country/day/rule counts together in a SQLite transaction.
+Repeated runs resume at the last complete record. The `latest.log` symlink is
+ignored to avoid re-reading the same daily file. Incomplete final lines are
+retried; malformed complete records are counted as errors and skipped. Reports
+read the database without loading the GeoIP index or reading firewall logs.
+
+```sh
+python3 -B storage.py --database statistics.sqlite collect --rule 00000000-0000-4000-8000-000000000001
+python3 -B storage.py --database statistics.sqlite report --date today
+python3 -B storage.py --database statistics.sqlite report --date yesterday
+```
+
+This is a manual prototype, not a running service. Every collect invocation
+currently loads the index once; a long-lived collector is planned. The rule
+selection is fixed for a database to prevent misleading backfill gaps when rules
+change. Replaced or truncated files fail safely rather than being silently
+recounted. Rotation assumes separate, retained daily files; old-file rewrites
+outside the checkpoint fingerprint, gaps caused by missing logs, nonstandard
+rotation and retention policy still require further handling. Reports reflect
+collected records and the GeoIP database at collection time, not necessarily
+complete historical traffic. A subsequent report does not reclassify old counts.
 
 ## Roadmap
 
 1. Verify OPNsense 26.7 log format, rule identifiers and existing GeoIP data access.
 2. Implement and test GeoIP lookup (done; smoke-tested on OPNsense).
-3. Implement and test collector with anonymized fixtures (read-only snapshot prototype done; real-log validation pending).
-4. Implement persistent storage and retention.
+3. Implement and test collector with anonymized fixtures (snapshot prototype tested on OPNsense).
+4. Implement persistent storage and retention (incremental SQLite prototype implemented; real-device validation, service and retention pending).
 5. Implement native reporting frontend.
 6. Package and test on an isolated OPNsense installation.
 
