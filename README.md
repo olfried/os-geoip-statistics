@@ -2,6 +2,8 @@
 
 Native GeoIP traffic statistics for OPNsense.
 
+**AI-assisted development:** This plugin was created in collaboration with OpenAI ChatGPT (including GPT-6.2). The project maintainer, `olfried`, provided the requirements and tested the plugin on an OPNsense firewall, while ChatGPT assisted with architecture, implementation, automated tests and documentation.
+
 **Status: 0.4.1 preview. Reporting, offline world map and pass/block statistics verified on an OPNsense 26.7.11p3 test host. Version 0.4.0 adds a native dashboard widget and a Nagios-compatible collector health check. Version 0.4.1 binds widget rendering to the mounted dashboard container. These additions, retention, reboot and rotation still need target testing.**
 
 See [0.3.0 upgrade instructions](docs/upgrade-0.3.md) and [previous release notes](docs/upgrade-0.2.md).
