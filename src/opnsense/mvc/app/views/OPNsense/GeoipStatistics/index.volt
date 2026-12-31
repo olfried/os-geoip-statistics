@@ -74,6 +74,14 @@
                 <div class="panel-body">
                     <p class="text-muted"><span class="text-success">●</span> {{ lang._('Allowed packets') }} &nbsp; <span class="text-danger">●</span> {{ lang._('Blocked packets') }}</p>
                     <svg id="geoip-trend" viewBox="0 0 900 250" width="100%" role="group" aria-label="{{ lang._('Traffic timeline') }}" style="max-height: 280px;"></svg>
+                    <div class="hidden" id="geoip-current-bucket" style="border-left:3px solid #c99a36;padding:8px 12px;margin:6px 0 12px; background:rgba(201,154,54,.09);">
+                        <strong id="geoip-current-label"></strong>
+                        <span class="text-muted" style="margin-left:10px;">{{ lang._('Shown in the trend once the period is complete.') }}</span>
+                        <div style="display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:3px;">
+                            <span class="text-success">{{ lang._('Allowed packets') }}: <strong id="geoip-current-allowed"></strong></span>
+                            <span class="text-danger">{{ lang._('Blocked packets') }}: <strong id="geoip-current-blocked"></strong></span>
+                        </div>
+                    </div>
                     <p class="help-block hidden" id="geoip-hourly-partial">{{ lang._('Earlier daily totals have no hourly breakdown. Hourly values show only newly collected records.') }}</p>
                 </div>
             </div>
@@ -108,6 +116,8 @@
         <span data-label="unlimited">{{ lang._('Indefinite') }}</span>
         <span data-label="days">{{ lang._('days') }}</span>
         <span data-label="retention-floor">{{ lang._('Data not retained before') }}</span>
+        <span data-label="current-hour">{{ lang._('Current hour') }}</span>
+        <span data-label="current-day">{{ lang._('Current day') }}</span>
     </div>
 </div>
 
@@ -228,18 +238,45 @@ $(function () {
         $("#geoip-map-note").text(label("map-unmapped") + ": " + valueFor(metric, unmapped));
         chooseCountry(mapCountry);
     }
+    function splitTrend(data) {
+        // Keep the original values for the live readout, but never connect an
+        // incomplete hour/day to the history line or include it in its scale.
+        return {
+            current: data.find(row => row.in_progress === true) || null,
+            completed: data.map(row => row.in_progress === true ?
+                {...row, allowed: null, blocked: null} : row)
+        };
+    }
     function renderTrend(period) {
         const graph = document.getElementById("geoip-trend");
         graph.replaceChildren();
         const data = period.series || [];
+        const {current, completed} = splitTrend(data);
+        show("#geoip-current-bucket", Boolean(current));
+        show("#geoip-hourly-partial", Boolean(period.hourly_partial));
+        if (current) {
+            $("#geoip-current-label").text(label(current.label.length === 5 ? "current-hour" : "current-day") + " · " + current.label);
+            for (const action of ["allowed", "blocked"]) {
+                $("#geoip-current-" + action).text(current[action] == null ? "–" : valueFor(action, current[action]));
+            }
+        }
         if (!data.length) return;
         const left = 60, right = 878, top = 14, bottom = 216;
-        const highest = Math.max(1, ...data.map(row => Math.max(row.blocked || 0, row.allowed || 0)));
+        const highest = Math.max(1, ...completed.map(row => Math.max(row.blocked || 0, row.allowed || 0)));
         const stepBase = Math.pow(10, Math.floor(Math.log10(highest / 4)));
         const step = Math.max(1, Math.ceil(highest / (4 * stepBase)) * stepBase);
         const ymax = step * 4;
         const xpos = i => left + (right-left) * i / Math.max(1, data.length - 1);
         const ypos = n => bottom - (bottom-top) * n / ymax;
+        if (current) {
+            const i = data.indexOf(current);
+            const half = (right - left) / Math.max(1, data.length - 1) / 2;
+            const start = Math.max(left, xpos(i) - half);
+            const end = Math.min(right, xpos(i) + half);
+            const band = svg("rect", {x:start, y:top, width:end-start, height:bottom-top, fill:"#c99a36", "fill-opacity":".12"});
+            band.append(svg("title", {}, label(current.label.length === 5 ? "current-hour" : "current-day") + " · " + current.label));
+            graph.append(band);
+        }
         for (let n = 0; n <= 4; n++) {
             const y = ypos(n * step);
             graph.append(svg("line", {x1:left,x2:right,y1:y,y2:y,stroke:"#999","stroke-opacity":".3"}));
@@ -254,20 +291,19 @@ $(function () {
         for (const [action,color] of [["allowed","#248447"],["blocked","#c3373c"]]) {
             if (!available(action)) continue;
             let path = "", last = false;
-            data.forEach((row,i) => {
+            completed.forEach((row,i) => {
                 if (row[action] === null || row[action] === undefined) { last=false; return; }
                 path += (last ? "L" : "M") + xpos(i) + "," + ypos(row[action]);
                 last = true;
             });
             graph.append(svg("path",{d:path,fill:"none",stroke:color,"stroke-width":"2.2","stroke-linejoin":"round"}));
-            data.forEach((row,i) => {
+            completed.forEach((row,i) => {
                 if (row[action] === null || row[action] === undefined) return;
                 const point = svg("circle",{cx:xpos(i),cy:ypos(row[action]),r:data.length>60?2:3,fill:color});
                 point.append(svg("title",{},row.label + " · " + label(action) + ": " + numbers.format(row[action])));
                 graph.append(point);
             });
         }
-        show("#geoip-hourly-partial", Boolean(period.hourly_partial));
     }
 
 

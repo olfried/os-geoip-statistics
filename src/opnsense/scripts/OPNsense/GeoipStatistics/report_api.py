@@ -12,9 +12,10 @@ from storage import _SCHEMA_VERSION
 DEFAULT_DATABASE = Path("/var/db/geoip-statistics/statistics.sqlite")
 
 
-def build_report(path, today=None):
+def build_report(path, today=None, *, now=None):
     """Return all bounded reporting periods from one consistent DB snapshot."""
-    today = today or date.today()
+    now = now or datetime.now().astimezone()
+    today = today or now.date()
     uri = Path(path).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn:
         conn.row_factory = sqlite3.Row
@@ -97,9 +98,11 @@ def build_report(path, today=None):
                 series = []
                 if hourly:
                     for hour in range(24):
-                        future = start == today and today == date.today() and hour > datetime.now().hour
+                        current_day = start == today == now.date()
+                        future = current_day and hour > now.hour
                         available = bool(observed) and not future
                         series.append({"label": f"{hour:02d}:00",
+                                       "in_progress": current_day and hour == now.hour,
                                        "blocked": hours.get((hour, "block"), None if "block" in missing_hours else 0) if available and rules else None,
                                        "allowed": hours.get((hour, "pass"), None if "pass" in missing_hours else 0) if available and pass_rules else None})
                 else:
@@ -108,6 +111,7 @@ def build_report(path, today=None):
                         day_string = day.isoformat()
                         available = f"filter_{day:%Y%m%d}.log" in checkpoints
                         series.append({"label": day_string,
+                                       "in_progress": day == today == now.date(),
                                        "blocked": daily.get((day_string, "block"), 0) if rules and (available or (day_string, "block") in daily) else None,
                                        "allowed": daily.get((day_string, "pass"), 0) if pass_rules and (available or (day_string, "pass") in daily) else None})
                 periods[key] = {
@@ -120,7 +124,7 @@ def build_report(path, today=None):
                 }
             return {
                 "status": "ok",
-                "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "generated_at": now.isoformat(timespec="seconds"),
                 "malformed_records": malformed,
                 "last_success_at": config.get("last_success_at"),
                 "rules": rules, "pass_rules": pass_rules,

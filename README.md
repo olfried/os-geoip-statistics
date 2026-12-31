@@ -2,7 +2,7 @@
 
 Native GeoIP traffic statistics for OPNsense.
 
-**Status: 0.3.4 preview. Reporting, offline world map and pass/block statistics verified on an OPNsense 26.7.11p3 test host. Version 0.3.4 removes manual rule selection; the existing loaded pair is retained, or a unique GeoIP rule pair is detected automatically. Retention and reboot still need target testing.**
+**Status: 0.3.5 preview. Reporting, offline world map and pass/block statistics verified on an OPNsense 26.7.11p3 test host. Version 0.3.4 removes manual rule selection; the existing loaded pair is retained, or a unique GeoIP rule pair is detected automatically. Version 0.3.5 separates the live hour/day from completed trend points. Retention and reboot still need target testing.**
 
 See [0.3.0 upgrade instructions](docs/upgrade-0.3.md) and [previous release notes](docs/upgrade-0.2.md).
 
@@ -111,7 +111,7 @@ complete historical traffic. A subsequent report does not reclassify old counts.
 
 The module provides a native MVC page intended for **Reporting → GeoIP Statistics**,
 with today, yesterday, rolling seven and thirty calendar days, and year to date, an aggregated country
-table, local map, timeline and explicit unknown-country and log-coverage information. It can refresh automatically every 30 seconds. Block percentages compare selected logged pass and block records only, not all network traffic, connections or attackers. It uses
+table, local map, timeline and explicit unknown-country and log-coverage information. It can refresh automatically every 30 seconds. The current unfinished hour or day is shaded and its actual counts are displayed separately; only completed intervals are connected in the trend. Block percentages compare selected logged pass and block records only, not all network traffic, connections or attackers. It uses
 OPNsense's documented [controllers and views](https://docs.opnsense.org/development/frontend/controller.html),
 [ACL](https://docs.opnsense.org/development/components/acl.html), and
 [configd](https://docs.opnsense.org/development/backend/configd.html) mechanisms.
@@ -145,7 +145,7 @@ anything, and does not change firewall settings. The staging logic is tested
 locally; the actual FreeBSD package build must be validated on the target.
 
 After reviewing the resulting package, on the test firewall only, install it with
-`pkg add /path/to/os-geoip-statistics-0.3.4.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
+`pkg add /path/to/os-geoip-statistics-0.3.5.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
 To display existing aggregate data, place a stopped collector's SQLite snapshot
 at the default database path, owned by root, with directory mode 0700 and file
 mode 0600. Do not copy raw firewall logs. Do not overwrite an existing DB.

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 import io
 import json
 from pathlib import Path
@@ -51,6 +51,34 @@ class ReportingTests(unittest.TestCase):
         result = build_report(self.db, date(2025, 1, 1))
         self.assertEqual(result["periods"]["today"]["total"], 0)
         self.assertEqual(result["periods"]["today"]["checkpoint_days"], 0)
+
+    def test_live_bucket_and_rollover(self):
+        now = datetime.fromisoformat("2026-01-16T00:30:00+01:00")
+        report = build_report(self.db, now=now)
+        periods = report["periods"]
+        today = periods["today"]["series"]
+        self.assertEqual(report["generated_at"], now.isoformat())
+        self.assertEqual(today[0]["blocked"], 1)
+        self.assertTrue(today[0]["in_progress"])
+        self.assertTrue(all(not row["in_progress"] and row["blocked"] is None for row in today[1:]))
+        self.assertFalse(any(row["in_progress"] for row in periods["yesterday"]["series"]))
+        for key in ("last7", "last30", "year"):
+            self.assertEqual([row["label"] for row in periods[key]["series"] if row["in_progress"]], ["2026-01-16"])
+            self.assertEqual(periods[key]["series"][-1]["blocked"], 1)
+
+        later = build_report(self.db, now=datetime.fromisoformat("2026-01-16T01:00:00+01:00"))
+        series = later["periods"]["today"]["series"]
+        self.assertEqual(series[0]["blocked"], 1)
+        self.assertFalse(series[0]["in_progress"])
+        self.assertTrue(series[1]["in_progress"])
+        self.assertEqual(series[1]["blocked"], 0)
+
+        tomorrow = build_report(self.db, now=datetime.fromisoformat("2026-01-17T00:00:00+01:00"))
+        self.assertFalse(any(row["in_progress"] for row in tomorrow["periods"]["yesterday"]["series"]))
+        self.assertTrue(tomorrow["periods"]["today"]["series"][0]["in_progress"])
+        self.assertIsNone(tomorrow["periods"]["today"]["series"][0]["blocked"])
+        self.assertFalse(tomorrow["periods"]["last7"]["series"][-2]["in_progress"])
+        self.assertTrue(tomorrow["periods"]["last7"]["series"][-1]["in_progress"])
 
     def test_unavailable_database(self):
         missing = self.root / "absent.sqlite"
