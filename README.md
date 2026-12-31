@@ -2,7 +2,7 @@
 
 Native GeoIP traffic statistics for OPNsense.
 
-**Status: 0.3.5 preview. Reporting, offline world map and pass/block statistics verified on an OPNsense 26.7.11p3 test host. Version 0.3.4 removes manual rule selection; the existing loaded pair is retained, or a unique GeoIP rule pair is detected automatically. Version 0.3.5 separates the live hour/day from completed trend points. Retention and reboot still need target testing.**
+**Status: 0.3.6 preview. Reporting, offline world map and pass/block statistics verified on an OPNsense 26.7.11p3 test host. Version 0.3.4 removes manual rule selection; the existing loaded pair is retained, or a unique GeoIP rule pair is detected automatically. Version 0.3.5 separates the live hour/day from completed trend points. Version 0.3.6 corrects the map metric selector sizing. Retention and reboot still need target testing.**
 
 See [0.3.0 upgrade instructions](docs/upgrade-0.3.md) and [previous release notes](docs/upgrade-0.2.md).
 
@@ -145,7 +145,7 @@ anything, and does not change firewall settings. The staging logic is tested
 locally; the actual FreeBSD package build must be validated on the target.
 
 After reviewing the resulting package, on the test firewall only, install it with
-`pkg add /path/to/os-geoip-statistics-0.3.5.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
+`pkg add /path/to/os-geoip-statistics-0.3.6.pkg` (use the actual output filename; for a local upgrade, follow the stop and backup instructions above).
 To display existing aggregate data, place a stopped collector's SQLite snapshot
 at the default database path, owned by root, with directory mode 0700 and file
 mode 0600. Do not copy raw firewall logs. Do not overwrite an existing DB.

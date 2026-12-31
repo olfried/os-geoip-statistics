@@ -56,7 +56,7 @@
             <div class="panel panel-default">
                 <div class="panel-heading form-inline" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;">
                     <strong>{{ lang._('World map') }}</strong>
-                    <select id="geoip-map-metric" class="form-control input-sm" aria-label="{{ lang._('World map metric') }}">
+                    <select id="geoip-map-metric" class="form-control" style="width:auto;min-width:160px;max-width:100%;height:auto;min-height:36px;line-height:normal;padding:6px 28px 6px 12px;" aria-label="{{ lang._('World map metric') }}">
                         <option value="blocked">{{ lang._('Blocked packets') }}</option>
                         <option value="allowed">{{ lang._('Allowed packets') }}</option>
                     </select>
