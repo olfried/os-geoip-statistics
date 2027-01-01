@@ -26,10 +26,10 @@ For a **fresh installation**, extract the [0.4.3 source archive](https://github.
 python3 -B tools/build_package.py --output /root/geoip-test
 pkg add /root/geoip-test/os-geoip-statistics-0.4.3.pkg
 service configd restart
-rm -f /tmp/opnsense_menu_cache.xml /tmp/opnsense_acl_cache.json
+rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /var/lib/php/tmp/opnsense_acl_cache.json
 ```
 
-Open **Reporting → GeoIP Statistics → Settings**, enable the collector and save. Add **GeoIP Statistics** to the dashboard if desired.
+Reload the web interface, then open **Reporting → GeoIP Statistics → Settings**, enable the collector and save. Add **GeoIP Statistics** to the dashboard if desired.
 
 Statistics count logged packets, not individual connections or all traffic. For upgrades, backups and removal, see the [installation guide](docs/installation.md).
 

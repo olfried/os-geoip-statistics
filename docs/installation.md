@@ -31,8 +31,14 @@ or database is included. Review the package before installation:
 pkg info -F /root/geoip-test/os-geoip-statistics-0.4.3.pkg
 pkg add /root/geoip-test/os-geoip-statistics-0.4.3.pkg
 service configd restart
-rm -f /tmp/opnsense_menu_cache.xml /tmp/opnsense_acl_cache.json
+rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /var/lib/php/tmp/opnsense_acl_cache.json
 ```
+
+The menu and ACL caches are under `/var/lib/php/tmp` on OPNsense 26.7.11p3.
+Clearing both after installation is necessary if existing caches do not
+include the new plugin. Reload the web interface (log out and back in if
+needed). If the menu is still missing, confirm the configured temporary
+directory with `grep tempDir /usr/local/opnsense/mvc/app/config/config.php`.
 
 Use the actual output filename if building another version. The locally
 installed preview may be shown as misconfigured/unknown-repository in the
@@ -41,7 +47,9 @@ firmware plugin list because it is not an official repository package.
 Open **Reporting → GeoIP Statistics → Settings**, verify the displayed rule
 pair, enable the collector and save/apply. If no pair can be resolved,
 enabling is refused. Allow the initial GeoIP index load and log import to
-finish. An enabled collector is registered for startup at boot.
+finish. A fresh installation has no statistics database yet, and the collector
+is not shown in the Services dashboard widget until enabled. An enabled
+collector is registered for startup at boot.
 
 ## Upgrading an existing installation
 
