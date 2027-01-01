@@ -20,7 +20,7 @@ See where your firewall traffic comes from. Native GeoIP reporting for OPNsense 
 
 Requires existing OPNsense GeoIP data and a matching pair of logged inbound GeoIP allow/block rules.
 
-For a **fresh installation**, extract the [0.4.3 source archive](https://github.com/olfried/os-geoip-statistics/archive/ed84160724699127c5fbb6e652d8c800725d4f2f.tar.gz) on a test firewall. From the extracted directory, run as root:
+For a **fresh installation**, extract the [0.4.3 source archive](https://github.com/olfried/os-geoip-statistics/archive/1fef2acec10fd4651ef51565cd0c934324fcc1fb.tar.gz) on a test firewall. From the extracted directory, run as root:
 
 ```sh
 python3 -B tools/build_package.py --output /root/geoip-test
